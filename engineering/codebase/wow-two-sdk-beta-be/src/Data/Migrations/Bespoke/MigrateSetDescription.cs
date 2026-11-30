@@ -34,6 +34,9 @@ public sealed record MigrateSetDescription
     /// <summary>Gets the tables the set publishes to other owners.</summary>
     public IReadOnlyList<MigrationReferenceableTable> ReferenceableTables { get; init; } = [];
 
+    /// <summary>Gets the names the set ran under before, whose tables its first locked run moves to its own.</summary>
+    public IReadOnlyList<string> RenamedFrom { get; init; } = [];
+
     /// <summary>Gets the package (assembly) that embeds the set, or null for a filesystem set.</summary>
     public string? Package { get; init; }
 

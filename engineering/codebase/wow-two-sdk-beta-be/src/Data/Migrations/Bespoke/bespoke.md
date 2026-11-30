@@ -2,7 +2,7 @@
 
 > Bespoke, host-agnostic SQL migrator — raw `.sql` pairs, normalized-checksum tracking, PostgreSQL and SQLite dialects, several named sets per host. Roll-forward in prod, rollback in dev/test only.
 
-*Last updated: 2026-10-28*
+*Last updated: 2026-11-30*
 
 ## Current guarantees
 
@@ -25,6 +25,7 @@
 - `IMigrationEngine` runs every migrate verb over the registered sets and returns a `MigrateRunResult` that maps to exits `0`–`3` and renders the `migrate-result` line. See [Verb engine](#verb-engine).
 - A set declares the sets it references (`DependsOn`) and the extensions it needs; apply refuses before any SQL while one is unmet. See [Dependencies and extensions](#dependencies-and-extensions).
 - `Seeds/NNN-name.json` files beside a set fill rows once each, journalled in `{set}_seed_history`. See [Seed files](#seed-files).
+- A renamed set keeps its history: `FormerSetNames` moves a former name's tables on the first locked run. See [Rename a set](#rename-a-set).
 
 ## Batch atomicity and dry run
 
@@ -111,6 +112,31 @@ services.AddDatabaseBespokeMigrationSet("identity", typeof(IdentityModule).Assem
 - Resolving the registry fails when two sets share one history table or both claim one schema.
 - `AddDatabaseBespokeMigrationSet(name, Func<IServiceProvider, IMigrationBroker>, …)` takes any source, such as `new EmbeddedResourceMigrationBroker(assembly, "Migrations/Postgres/")` for per-dialect folders.
 - A host with one set, no schema and no placeholder runs as before; the only addition is one catalog read for an owner marker per run.
+
+### Rename a set
+
+*Added 2026-11-30* (SCFD rename, `harvest` → `scfd`).
+
+```csharp
+services.AddDatabaseBespokeMigrationSet("scfd", typeof(ScfdModule).Assembly, options => options.RenamedFrom("harvest"));
+```
+
+- `MigrationOptions.FormerSetNames` lists the names a set ran under; `RenamedFrom(name)` adds one.
+- Every locked verb (`apply`, dry run, `seed`, `rollback`, `forget`, `repair`, `baseline`, `claim`) runs the move under
+  the set's advisory locks, before it reads history or the owner marker.
+- The move renames, in `SchemaName`, `{former}_migration_history`, its `_events` table and `{former}_seed_history` to the
+  set's names. PostgreSQL also renames each constraint, index and sequence holding the old table name, such as
+  `pk_harvest_migration_history`.
+- In the same transaction it relabels the schema's owner marker from the former name and appends a `rename` event.
+  A dry run moves inside its rehearsal transaction, so nothing stays.
+- It refuses with `Conflict` while the set's own tables exist beside a former name's, or two former names hold tables.
+  Merge or drop one side by hand.
+- A rerun finds no former table and changes nothing; a fresh database starts under the new name.
+- The read-only verbs (`check`, `plan`, status) never move tables. Until a locked verb runs, they read the set as
+  unapplied, so the deploy's `migrate` step runs before the level check.
+- The registry refuses a host that registers a former name beside its successor. `migrate sets --json` reports the
+  former names as `renamedFrom`.
+- The new name derives a new advisory lock. Stop every host of the former name before the first run.
 
 ### Schema placeholder
 
@@ -303,11 +329,11 @@ Leading `--` lines of `Apply.sql` carry the directives; the first other line end
 | Column | Holds |
 |---|---|
 | `id` | `bigint` identity |
-| `verb` | `MigrationEventVerbs`: `rollback`, `forget`, `repair`, `baseline`, `claim`, `unlock`, `bg` |
+| `verb` | `MigrationEventVerbs`: `rollback`, `forget`, `repair`, `baseline`, `claim`, `rename`, `unlock`, `bg` |
 | `ordinals` | the ordinals touched, `033,034` |
 | `recorded_by` · `job` | `MigrationAuditOptions.By` · `.Job` |
 | `recorded_at` | the clock's UTC now |
-| `detail` | what the verb did beyond the ordinals: the marker a claim replaced, the sessions an unlock ended, `forced` |
+| `detail` | what the verb did beyond the ordinals: the marker a claim replaced, the tables a rename moved, the sessions an unlock ended, `forced` |
 
 - `MigrationAuditOptions` fill from configuration `Migrations:By` and `Migrations:Job`, else the variables `Migrations__By` and `Migrations__Job`; `By` falls back to `{user}@{machine}`. A deploy runner sets both.
 - The table is append-only: the migrator never updates or deletes a row.

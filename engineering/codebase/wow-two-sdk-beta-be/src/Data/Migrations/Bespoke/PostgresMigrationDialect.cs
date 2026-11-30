@@ -140,6 +140,45 @@ public sealed class PostgresMigrationDialect : IMigrationDialect
     public string QualifyHistoryTable(string schemaName, string tableName) => $"\"{schemaName}\".\"{tableName}\"";
 
     /// <inheritdoc />
+    /// <remarks>Each constraint, index and owned sequence whose name holds the old table name takes the new one, so the moved objects read as if created under it.</remarks>
+    public async Task RenameTableAsync(
+        DbConnection connection, DbTransaction? transaction, string schemaName, string fromTable, string toTable, CancellationToken ct = default)
+    {
+        var table = QualifyHistoryTable(schemaName, toTable);
+        await connection.ExecuteAsync(new CommandDefinition(
+            $"ALTER TABLE {QualifyHistoryTable(schemaName, fromTable)} RENAME TO \"{toTable}\"", transaction: transaction, cancellationToken: ct));
+
+        // A constraint rename also renames the index that backs it, so the index pass below finds only free-standing ones.
+        var constraints = await connection.QueryAsync<string>(new CommandDefinition(
+            "SELECT conname::text FROM pg_catalog.pg_constraint WHERE conrelid = to_regclass(@table) AND strpos(conname, @fromTable) > 0",
+            new { table, fromTable }, transaction, cancellationToken: ct));
+        foreach (var name in constraints.ToList())
+        {
+            await connection.ExecuteAsync(new CommandDefinition(
+                $"ALTER TABLE {table} RENAME CONSTRAINT \"{name}\" TO \"{name.Replace(fromTable, toTable, StringComparison.Ordinal)}\"",
+                transaction: transaction, cancellationToken: ct));
+        }
+
+        var relations = await connection.QueryAsync<(string Name, string Kind)>(new CommandDefinition(
+            """
+            SELECT c.relname::text, c.relkind::text
+            FROM pg_catalog.pg_class c
+            WHERE strpos(c.relname, @fromTable) > 0
+              AND (c.oid IN (SELECT indexrelid FROM pg_catalog.pg_index WHERE indrelid = to_regclass(@table))
+                   OR (c.relkind = 'S' AND c.oid IN (SELECT objid FROM pg_catalog.pg_depend
+                       WHERE refobjid = to_regclass(@table) AND classid = 'pg_catalog.pg_class'::regclass AND deptype IN ('a', 'i'))))
+            """,
+            new { table, fromTable }, transaction, cancellationToken: ct));
+        foreach (var (name, kind) in relations.ToList())
+        {
+            var keyword = kind == "S" ? "SEQUENCE" : "INDEX";
+            await connection.ExecuteAsync(new CommandDefinition(
+                $"ALTER {keyword} {QualifyHistoryTable(schemaName, name)} RENAME TO \"{name.Replace(fromTable, toTable, StringComparison.Ordinal)}\"",
+                transaction: transaction, cancellationToken: ct));
+        }
+    }
+
+    /// <inheritdoc />
     /// <remarks>The type is the catalog's own <c>format_type</c> text, so it is safe to write into the statement.</remarks>
     public string CastParameter(string parameter, string? columnType) =>
         columnType is null ? parameter : $"CAST({parameter} AS {columnType})";

@@ -107,6 +107,14 @@ public sealed record MigrationOptions
     /// <remarks>List only untrusted extensions placement creates as superuser; a set creates trusted ones (<c>pg_trgm</c>) itself.</remarks>
     public IList<string> RequiredExtensions { get; } = new List<string>();
 
+    /// <summary>Gets the names this set ran under before, such as <c>harvest</c> for a set now named <c>scfd</c>; add through <see cref="RenamedFrom"/>.</summary>
+    /// <remarks>
+    ///   - every locked verb, before it reads history, moves a former name's tables in <see cref="SchemaName"/> to this set's: <c>{former}_migration_history</c>, its <c>_events</c> and <c>{former}_seed_history</c>
+    ///   - the move also renames their constraints, indexes and sequences, relabels the schema's owner marker and records a <c>rename</c> event, in one transaction
+    ///   - it refuses while this set's tables exist beside a former name's, or two former names hold tables; a rerun finds nothing to move
+    /// </remarks>
+    public IList<string> FormerSetNames { get; } = new List<string>();
+
     /// <summary>Declares that this set references another set, which must reach <paramref name="level"/> before this set applies.</summary>
     /// <param name="setName">The referenced set, such as <c>identity</c>.</param>
     /// <param name="level">The lowest applied level of the referenced set this set needs.</param>
@@ -147,6 +155,22 @@ public sealed record MigrationOptions
         ArgumentException.ThrowIfNullOrWhiteSpace(extension);
 
         RequiredExtensions.Add(extension);
+        return this;
+    }
+
+    /// <summary>Declares a name this set ran under before, so its applied history moves to this set's tables instead of starting over.</summary>
+    /// <param name="formerSetName">The former set name, such as <c>harvest</c>.</param>
+    /// <returns>These options, for chaining.</returns>
+    /// <example>
+    /// <code>
+    /// services.AddDatabaseBespokeMigrationSet("scfd", typeof(ScfdModule).Assembly, options => options.RenamedFrom("harvest"));
+    /// </code>
+    /// </example>
+    public MigrationOptions RenamedFrom(string formerSetName)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(formerSetName);
+
+        FormerSetNames.Add(formerSetName);
         return this;
     }
 }

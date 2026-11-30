@@ -56,6 +56,7 @@ internal static class MigrationSetDescriber
             DependsOn = options.Dependencies.ToList(),
             Extensions = options.RequiredExtensions.ToList(),
             ReferenceableTables = options.ReferenceableTables.ToList(),
+            RenamedFrom = options.FormerSetNames.ToList(),
             Package = assembly?.GetName().Name,
             Version = assembly is null ? null : MigrationRelease.TextOf(assembly),
             Release = options.Release,

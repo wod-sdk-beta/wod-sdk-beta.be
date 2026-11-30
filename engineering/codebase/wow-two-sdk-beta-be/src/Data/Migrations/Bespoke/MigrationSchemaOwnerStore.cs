@@ -82,6 +82,21 @@ internal sealed class MigrationSchemaOwnerStore(IMigrationDialect dialect, Migra
         DbConnection connection, DbTransaction? transaction, string owner, string instance, DateTimeOffset claimedAt, string claimedBy, CancellationToken ct) =>
         WriteAsync(connection, transaction, owner, instance, claimedAt, claimedBy, replace: true, ct);
 
+    /// <summary>Moves the schema's marker from a former set name to this set's, so a renamed set keeps its claim; a missing table or row changes nothing.</summary>
+    /// <param name="connection">The open connection to write to.</param>
+    /// <param name="transaction">The enclosing transaction, or null to write bare.</param>
+    /// <param name="formerSetName">The set name the marker may still carry.</param>
+    /// <param name="ct">Token to cancel the operation.</param>
+    public async Task RelabelAsync(DbConnection connection, DbTransaction? transaction, string formerSetName, CancellationToken ct)
+    {
+        if (!await dialect.TableExistsAsync(connection, transaction, options.SchemaName, MigrationConstants.SchemaOwnerTableName, ct))
+            return;
+
+        await connection.ExecuteAsync(new CommandDefinition(
+            $"UPDATE {QualifiedTable} SET set_name = @setName WHERE schema_name = @schemaName AND set_name = @formerSetName",
+            new { setName = options.SetName, schemaName = options.SchemaName, formerSetName }, transaction, cancellationToken: ct));
+    }
+
     /// <summary>Finds the schema a set owns from the database's owner markers, never creating anything.</summary>
     /// <remarks>PostgreSQL scans the marker table in every schema; SQLite reads its one marker table.</remarks>
     /// <param name="connection">The open connection to query.</param>

@@ -14,7 +14,7 @@ internal sealed class MigrationSetRegistry : IMigrationSetRegistry
     /// <summary>Lists the registered sets and rejects two sets sharing a history table or an owned schema.</summary>
     /// <param name="services">The root provider the sets resolve from.</param>
     /// <param name="registrations">One marker per registered set, in registration order.</param>
-    /// <exception cref="InvalidOperationException">Two sets share one history table or claim one schema, or the sets' dependencies form a cycle.</exception>
+    /// <exception cref="InvalidOperationException">Two sets share one history table or claim one schema, a set's former name is registered too, or the sets' dependencies form a cycle.</exception>
     public MigrationSetRegistry(IServiceProvider services, IEnumerable<MigrationSetRegistration> registrations)
     {
         _services = services;
@@ -72,6 +72,12 @@ internal sealed class MigrationSetRegistry : IMigrationSetRegistry
 
             if (options.Dependencies.Any(dependency => dependency.Set == name))
                 throw new InvalidOperationException($"Migration set '{name}' depends on itself.");
+
+            if (options.FormerSetNames.FirstOrDefault(Contains) is { } registered)
+            {
+                throw new InvalidOperationException(
+                    $"Migration set '{name}' was renamed from '{registered}', which this host still registers; a former name never runs beside its successor.");
+            }
         }
 
         // Fails on a dependency cycle, so a host never boots with an order no run can follow.

@@ -18,6 +18,9 @@ public static class MigrationEventVerbs
     /// <summary>Holds the verb of a claim that recorded or replaced the schema's owner marker.</summary>
     public const string Claim = "claim";
 
+    /// <summary>Holds the verb of a rename that moved a former set name's tables to the set's own.</summary>
+    public const string Rename = "rename";
+
     /// <summary>Holds the verb of an unlock that ended a session holding the set's lock.</summary>
     public const string Unlock = "unlock";
 

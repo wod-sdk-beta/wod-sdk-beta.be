@@ -317,6 +317,11 @@ public static class MigrationServiceCollectionExtensions
             options => options.RequiredExtensions.All(extension => MigrationConstants.ExtensionNamePattern().IsMatch(extension)),
             "MigrationOptions.RequiredExtensions must hold extension names such as pg_trgm or uuid-ossp.")
         .Validate(
+            options => options.FormerSetNames.All(former => former != options.SetName
+                && former != MigrationConstants.DefaultSetName
+                && MigrationConstants.SetNamePattern().IsMatch(former)),
+            "MigrationOptions.FormerSetNames must hold lowercase set names other than the set's own and the default set's.")
+        .Validate(
             options => options.ReferenceableTables.All(table => MigrationConstants.IdentifierPattern().IsMatch(table.Table)
                 && table.Keys.Count > 0
                 && table.Keys.Concat(table.ReadableColumns).All(column => MigrationConstants.IdentifierPattern().IsMatch(column))),

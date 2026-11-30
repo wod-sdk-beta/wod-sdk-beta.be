@@ -39,6 +39,7 @@ public sealed partial class MigrationRunnerService(
     private readonly MigrationSetLock _lock = new(dialect, options);
     private readonly MigrationEventStore _events = new(dialect, options, clock, audit);
     private readonly MigrationSeeder _seeder = new(dialect, options, clock);
+    private readonly MigrationSetRenamer _renamer = new(dialect, options, clock, audit);
 
     /// <inheritdoc />
     public async Task<Result<IReadOnlyList<string>>> ApplyPendingAsync(string appliedBy, CancellationToken ct = default) =>
@@ -67,6 +68,9 @@ public sealed partial class MigrationRunnerService(
 
         try
         {
+            if (await RenameFormerSetAsync(conn, null, ct) is { } renameConflict)
+                return Result<MigrationOperationReport>.Fail(renameConflict);
+
             var guard = await GuardSchemaAsync(conn, null, appliedBy, ct);
             if (guard.Conflict is { } claimed)
                 return Result<MigrationOperationReport>.Fail(claimed);
@@ -394,7 +398,10 @@ public sealed partial class MigrationRunnerService(
     private async Task<Result<MigrationDryRunReport>> RehearseAsync(
         DbConnection conn, DbTransaction tx, List<MigrationDescriptor> source, CancellationToken ct)
     {
-        // A dry run's claim rolls back with its transaction, so it is never reported.
+        // A dry run's rename and claim roll back with its transaction, so neither is reported.
+        if (await RenameFormerSetAsync(conn, tx, ct) is { } renameConflict)
+            return Result<MigrationDryRunReport>.Fail(renameConflict);
+
         if ((await GuardSchemaAsync(conn, tx, DryRunAppliedBy, ct)).Conflict is { } claimed)
             return Result<MigrationDryRunReport>.Fail(claimed);
 
@@ -558,6 +565,9 @@ public sealed partial class MigrationRunnerService(
 
         try
         {
+            if (await RenameFormerSetAsync(conn, null, ct) is { } renameConflict)
+                return Result<MigrationOperationReport>.Fail(renameConflict);
+
             if ((await GuardSchemaAsync(conn, null, claimedBy: null, ct)).Conflict is { } claimed)
                 return Result<MigrationOperationReport>.Fail(claimed);
 
@@ -656,6 +666,9 @@ public sealed partial class MigrationRunnerService(
 
         try
         {
+            if (await RenameFormerSetAsync(conn, null, ct) is { } renameConflict)
+                return Result<MigrationOperationReport>.Fail(renameConflict);
+
             if ((await GuardSchemaAsync(conn, null, claimedBy: null, ct)).Conflict is { } claimed)
                 return Result<MigrationOperationReport>.Fail(claimed);
 
@@ -735,6 +748,9 @@ public sealed partial class MigrationRunnerService(
 
         try
         {
+            if (await RenameFormerSetAsync(conn, null, ct) is { } renameConflict)
+                return Result<MigrationOperationReport>.Fail(renameConflict);
+
             if ((await GuardSchemaAsync(conn, null, claimedBy: null, ct)).Conflict is { } claimed)
                 return Result<MigrationOperationReport>.Fail(claimed);
 
@@ -801,6 +817,9 @@ public sealed partial class MigrationRunnerService(
 
         try
         {
+            if (await RenameFormerSetAsync(conn, null, ct) is { } renameConflict)
+                return Result<MigrationOperationReport>.Fail(renameConflict);
+
             // The claim, the history table, every row and the event commit together, so a refused or failed baseline records nothing.
             await using var tx = await conn.BeginTransactionAsync(ct);
             var outcome = await RecordBaselineAsync(conn, tx, adopted, ct);
@@ -897,6 +916,9 @@ public sealed partial class MigrationRunnerService(
 
         try
         {
+            if (await RenameFormerSetAsync(conn, null, ct) is { } renameConflict)
+                return Result<MigrationOperationReport>.Fail(renameConflict);
+
             await using var tx = await conn.BeginTransactionAsync(ct);
             try
             {
@@ -980,6 +1002,9 @@ public sealed partial class MigrationRunnerService(
 
         try
         {
+            if (await RenameFormerSetAsync(conn, null, ct) is { } renameConflict)
+                return Result<MigrationOperationReport>.Fail(renameConflict);
+
             if ((await GuardSchemaAsync(conn, null, claimedBy: null, ct)).Conflict is { } claimed)
                 return Result<MigrationOperationReport>.Fail(claimed);
 
@@ -1061,6 +1086,19 @@ public sealed partial class MigrationRunnerService(
         var level = await conn.ExecuteScalarAsync<int?>(new CommandDefinition(
             $"SELECT MAX(ordinal) FROM {dialect.QualifyHistoryTable(schema, table)}", cancellationToken: ct));
         return level ?? 0;
+    }
+
+    /// <summary>Moves the set's tables from a former set name before a locked verb reads them.</summary>
+    /// <param name="conn">The open connection holding the advisory lock.</param>
+    /// <param name="tx">The verb's transaction, such as a dry run's, or null to commit the move on its own.</param>
+    /// <param name="ct">Token to cancel the operation.</param>
+    /// <returns>The conflict that refuses the verb, or null.</returns>
+    private async Task<AppError?> RenameFormerSetAsync(DbConnection conn, DbTransaction? tx, CancellationToken ct)
+    {
+        var (conflict, renamedFrom) = await _renamer.RenameAsync(conn, tx, ct);
+        if (renamedFrom is not null && tx is null)
+            LogSetRenamed(options.SetName, renamedFrom);
+        return conflict;
     }
 
     /// <summary>Creates an owned schema, refuses a schema another set, owner or instance has claimed, and records this set's claim when asked.</summary>
@@ -1405,4 +1443,7 @@ public sealed partial class MigrationRunnerService(
 
     [LoggerMessage(EventId = 3023, Level = LogLevel.Information, Message = "Seeded {Seed}: {Rows} rows.")]
     private partial void LogSeeded(string seed, int rows);
+
+    [LoggerMessage(EventId = 3025, Level = LogLevel.Information, Message = "Set {Set}: moved its history from former set name {Former}.")]
+    private partial void LogSetRenamed(string set, string former);
 }

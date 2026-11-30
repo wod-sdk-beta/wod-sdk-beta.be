@@ -56,6 +56,19 @@ public interface IMigrationDialect
     Task EnsureSeedHistoryTableAsync(DbConnection connection, DbTransaction? transaction, string schemaName, string tableName, CancellationToken ct = default) =>
         throw new NotSupportedException($"{GetType().Name} runs no seed files.");
 
+    /// <summary>Renames one of a set's own tables in its schema, with the constraint, index and sequence names derived from the old name.</summary>
+    /// <remarks>The default body renames the table alone, enough for a provider whose constraint names are cosmetic.</remarks>
+    /// <param name="connection">The open connection to run the DDL on.</param>
+    /// <param name="transaction">The enclosing transaction, or null to run bare.</param>
+    /// <param name="schemaName">The schema holding the table; ignored by providers without schemas.</param>
+    /// <param name="fromTable">The current table name.</param>
+    /// <param name="toTable">The new table name.</param>
+    /// <param name="ct">Token to cancel the operation.</param>
+    Task RenameTableAsync(
+        DbConnection connection, DbTransaction? transaction, string schemaName, string fromTable, string toTable, CancellationToken ct = default) =>
+        connection.ExecuteAsync(new CommandDefinition(
+            $"ALTER TABLE {QualifyHistoryTable(schemaName, fromTable)} RENAME TO {QuoteIdentifier(toTable)}", transaction: transaction, cancellationToken: ct));
+
     /// <summary>Returns the history-table reference, quoted and schema-qualified per the provider's identifier rules.</summary>
     /// <param name="schemaName">The schema that owns the history table; ignored by providers without schemas (e.g. SQLite).</param>
     /// <param name="tableName">The history table name.</param>
