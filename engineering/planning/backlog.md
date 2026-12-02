@@ -1,6 +1,6 @@
 # be sdk — Backlog
 
-*Last updated: 2026-11-02*
+*Last updated: 2026-12-03*
 
 Every unbuilt item, grouped; top of each group = next. Shipped capabilities live in
 [`package-registry.md`](../architecture/package-registry.md) and git; deep-dives in [`research/`](../research/research.md).
@@ -122,6 +122,7 @@ SDK vectors without a group of their own below; each row is the vector's next co
 | Partial updates and a second `DbContext` per session | feature | Deferred by the owner's fixed constraints |
 | Mine Marten for the session and hook design | engineering | [Verdict](../research/data-pipeline/data-pipeline-verdict.md): Marten and Wolverine cover most of it, on a document store |
 | Benchmark attach, savepoints and HybridCache reads | engineering | The attach win is unmeasured; no BenchmarkDotNet yet |
+| Rename `IModificationAuditable*` to `IUpdateAuditable*` | engineering | naming § Update verb (developer, 2026-12-03); `entity-contracts.md` names the old pair until this lands |
 
 ---
 
@@ -135,6 +136,7 @@ Migrations spec (`wow-two-ws/ideas/migrations-analysis-2026-10/migrations-spec.m
 | Schema fingerprint per set, recorded by writing verbs and compared by `check` | feature | Lane D (M58) |
 | Drop the legacy advisory key (`TakeLegacyAdvisoryLock`) | engineering | Once no applicant below the reserved key class remains |
 | uuid v7 function for rows SQL inserts | feature | Open: a package set or each set (spec § 6 item 12) |
+| Lint column names: `is_` / `has_` / `can_` booleans, no `modified` / `changed` / `altered` / `mutated`, `varchar(n)` on non-body strings | feature | postgres.md § Naming (2026-12-03); SCFD drifted to `turned_on`, `ai_allowed` and unbounded `text` |
 
 ---
 
