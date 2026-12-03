@@ -123,6 +123,7 @@ SDK vectors without a group of their own below; each row is the vector's next co
 | Mine Marten for the session and hook design | engineering | [Verdict](../research/data-pipeline/data-pipeline-verdict.md): Marten and Wolverine cover most of it, on a document store |
 | Benchmark attach, savepoints and HybridCache reads | engineering | The attach win is unmeasured; no BenchmarkDotNet yet |
 | Rename `IModificationAuditable*` to `IUpdateAuditable*` | engineering | naming § Update verb (developer, 2026-12-03); `entity-contracts.md` names the old pair until this lands |
+| Add a fixed system user id for writes no person made | engineering | `entity-contracts.md` § Traits (developer, 2026-12-03); SCFD stamps `setup` as text today |
 
 ---
 
