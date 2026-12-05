@@ -1,6 +1,6 @@
 # be sdk — Backlog
 
-*Last updated: 2026-12-03*
+*Last updated: 2026-12-06*
 
 Every unbuilt item, grouped; top of each group = next. Shipped capabilities live in
 [`package-registry.md`](../architecture/package-registry.md) and git; deep-dives in [`research/`](../research/research.md).
@@ -211,6 +211,7 @@ Migrations spec (`wow-two-ws/ideas/migrations-analysis-2026-10/migrations-spec.m
 | Roslyn analyzer: Foundation imports no domain package | engineering | Pending decision 9.14 in [targets](../architecture/analysis/philosophy/targets.md) |
 | Aspire playground end-to-end smoke | engineering | Nothing runs the wrappers end to end |
 | Cap decompressed request bodies | fix | Request limits bound only the compressed input |
+| Finish strict enum input in minimal APIs and `[Flags]` query values, then move the `AddJsonStringEnums()` hosts onto the SDK preset | fix | Both still accept numbers; `AddControllersWithSdkJson` rejects comma and numeric enum input since `b189cb0`. Hosts to move: Wheelhouse, Secrets Vault, TransportBrain |
 | Remove the legacy settings-file fallback in `AddSettingsFiles` | engineering | A deployed host without `appsettings.Target.json` still reads `appsettings.Local.json`, which bundles before pipelines v0.7.0 mount; drop it once every product publishes on v0.7.0 or later |
 
 ---
