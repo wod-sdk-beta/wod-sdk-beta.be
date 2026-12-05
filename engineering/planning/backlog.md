@@ -211,7 +211,7 @@ Migrations spec (`wow-two-ws/ideas/migrations-analysis-2026-10/migrations-spec.m
 | Roslyn analyzer: Foundation imports no domain package | engineering | Pending decision 9.14 in [targets](../architecture/analysis/philosophy/targets.md) |
 | Aspire playground end-to-end smoke | engineering | Nothing runs the wrappers end to end |
 | Cap decompressed request bodies | fix | Request limits bound only the compressed input |
-| Finish strict enum input in minimal APIs and `[Flags]` query values, then move the `AddJsonStringEnums()` hosts onto the SDK preset | fix | Both still accept numbers; `AddControllersWithSdkJson` rejects comma and numeric enum input since `b189cb0`. Hosts to move: Wheelhouse, Secrets Vault, TransportBrain |
+| Finish strict enum input in minimal APIs, `[Flags]` query values and enum dictionary keys, then move the `AddJsonStringEnums()` hosts onto the SDK preset | fix | Minimal APIs and `[Flags]` query values still accept numbers; short-form query and form keys (`?d[key]=value`) of a `Dictionary<TEnum,_>` bind unchecked, comma and undefined numbers included. `AddControllersWithSdkJson` rejects comma and numeric enum values since `b189cb0`. Hosts to move: Wheelhouse, Secrets Vault, TransportBrain |
 | Remove the legacy settings-file fallback in `AddSettingsFiles` | engineering | A deployed host without `appsettings.Target.json` still reads `appsettings.Local.json`, which bundles before pipelines v0.7.0 mount; drop it once every product publishes on v0.7.0 or later |
 
 ---

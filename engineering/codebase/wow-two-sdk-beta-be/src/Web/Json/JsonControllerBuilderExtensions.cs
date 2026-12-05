@@ -21,7 +21,7 @@ public static class JsonControllerBuilderExtensions
     }
 
     /// <summary>Registers controllers whose JSON options mirror the SDK <see cref="JsonOptionsConstants.Default"/> wire preset, with strict enum input.</summary>
-    /// <remarks>An enum without <see cref="FlagsAttribute"/> refuses comma-combined and numeric input, both in a JSON body and in a value bound from the route, query, form or header.</remarks>
+    /// <remarks>An enum without <see cref="FlagsAttribute"/> refuses comma-combined and numeric input, both in a JSON body and in a value bound from the route, query, form or header. Enum dictionary keys in the short query or form form <c>d[key]=value</c> are the exception: they bind unchecked.</remarks>
     /// <param name="services">The service collection to configure.</param>
     public static IMvcBuilder AddControllersWithSdkJson(this IServiceCollection services)
     {
