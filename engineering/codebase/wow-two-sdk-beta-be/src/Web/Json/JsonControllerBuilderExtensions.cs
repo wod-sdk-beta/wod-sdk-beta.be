@@ -1,5 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding.Binders;
 using Microsoft.Extensions.DependencyInjection;
 using WoW.Two.Sdk.Beta.Be.Foundation.Serialization;
 
@@ -18,14 +20,29 @@ public static class JsonControllerBuilderExtensions
         return builder;
     }
 
-    /// <summary>Registers controllers whose JSON options mirror the SDK <see cref="JsonOptionsConstants.Default"/> wire preset.</summary>
+    /// <summary>Registers controllers whose JSON options mirror the SDK <see cref="JsonOptionsConstants.Default"/> wire preset, with strict enum input.</summary>
+    /// <remarks>An enum without <see cref="FlagsAttribute"/> refuses comma-combined and numeric input, both in a JSON body and in a value bound from the route, query, form or header.</remarks>
     /// <param name="services">The service collection to configure.</param>
     public static IMvcBuilder AddControllersWithSdkJson(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
         return services
             .AddControllers()
+            .AddMvcOptions(UseStrictEnumBinding)
             .AddJsonOptions(options => ApplySdkJson(options.JsonSerializerOptions));
+    }
+
+    /// <summary>Swaps the default enum binder provider for the strict one in place, so every earlier provider keeps its precedence.</summary>
+    /// <param name="options">The MVC options holding the binder providers.</param>
+    private static void UseStrictEnumBinding(MvcOptions options)
+    {
+        for (var index = 0; index < options.ModelBinderProviders.Count; index++)
+        {
+            if (options.ModelBinderProviders[index] is EnumTypeModelBinderProvider provider)
+            {
+                options.ModelBinderProviders[index] = new StrictEnumModelBinderProvider(provider);
+            }
+        }
     }
 
     /// <summary>Copies the SDK <see cref="JsonOptionsConstants.Default"/> settings onto the target options.</summary>
@@ -42,8 +59,8 @@ public static class JsonControllerBuilderExtensions
         target.AllowTrailingCommas = preset.AllowTrailingCommas;
         target.NumberHandling = preset.NumberHandling;
 
+        // same position as in the preset, so converter precedence is unchanged
         foreach (var converter in preset.Converters)
-            target.Converters.Add(converter);
-
+            target.Converters.Add(converter is JsonStringEnumConverter enums ? new StrictStringEnumJsonConverter(enums) : converter);
     }
 }

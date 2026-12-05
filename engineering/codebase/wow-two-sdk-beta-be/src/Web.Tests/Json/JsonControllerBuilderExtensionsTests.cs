@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using AwesomeAssertions;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
@@ -23,6 +24,15 @@ public sealed class JsonControllerBuilderExtensionsTests
         Read = 1,
         Write = 2,
     }
+
+    [JsonConverter(typeof(JsonStringEnumConverter<TypeAnnotated>))]
+    private enum TypeAnnotated
+    {
+        First,
+        Second,
+    }
+
+    private sealed record NumberedStatus([property: JsonConverter(typeof(JsonNumberEnumConverter<Status>))] Status Status);
 
     private sealed record WireContract
     {
@@ -97,6 +107,25 @@ public sealed class JsonControllerBuilderExtensionsTests
 
         undefinedEnum.Should().Throw<JsonException>();
         undefinedFlags.Should().Throw<JsonException>();
+    }
+
+    [Fact]
+    public void AddControllersWithSdkJson_ShouldKeepConverterPrecedence()
+    {
+        var preset = ResolveOptions(services => services.AddControllersWithSdkJson());
+        var hostFirst = ResolveOptions(services =>
+        {
+            services.Configure<JsonOptions>(options => options.JsonSerializerOptions.Converters.Add(new JsonNumberEnumConverter<Status>()));
+            services.AddControllersWithSdkJson();
+        });
+
+        var onProperty = JsonSerializer.Serialize(new NumberedStatus(Status.InProgress), preset);
+        var fromHost = JsonSerializer.Serialize(Status.InProgress, hostFirst);
+        var onType = () => JsonSerializer.Deserialize<TypeAnnotated>("\"first,second\"", preset);
+
+        onProperty.Should().Be("""{"status":1}""");
+        fromHost.Should().Be("1");
+        onType.Should().Throw<JsonException>();
     }
 
     [Fact]

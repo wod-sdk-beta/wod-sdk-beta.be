@@ -5,5 +5,6 @@ Controller JSON presets — `AddApiDefaults` registers no controllers, so these 
 - `AddJsonStringEnums(this IMvcBuilder)` — adds `JsonStringEnumConverter(JsonNamingPolicy.CamelCase, allowIntegerValues: false)`, leaving other options untouched.
 - `AddControllersWithSdkJson(this IServiceCollection)` — `AddControllers()` plus the complete `JsonOptionsConstants.Default` wire preset.
 - Enum values travel as camelCase strings; numeric input, undefined values and unknown flag bits fail.
+- Under `AddControllersWithSdkJson`, an enum without `[Flags]` refuses comma-combined and numeric input in a body and in a route, query, form or header value; `[Flags]` enums bind as before. `AddJsonStringEnums` does not add this.
 - `TimeSpan` values travel as ISO 8601 duration strings such as `P2DT1S`.
 - Properties use camelCase; dictionary keys stay as written, since they carry data; null properties are omitted on write.
