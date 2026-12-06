@@ -13,7 +13,7 @@ namespace WoW.Two.Sdk.Beta.Be.Mediator.Tests.Behaviors;
 /// </summary>
 public sealed class RedisIdempotencyRepositoryTests : IAsyncLifetime
 {
-    private readonly RedisContainer _redis = new RedisBuilder().Build();
+    private readonly RedisContainer _redis = new RedisBuilder().WithImage("redis:7-alpine").Build();
     private ConnectionMultiplexer? _connection;
     private RedisIdempotencyRepository _hostA = null!;
     private RedisIdempotencyRepository _hostB = null!;
