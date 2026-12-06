@@ -10,6 +10,7 @@
     <Project Path="Testing.Messaging/WoW.Two.Sdk.Beta.Be.Testing.Messaging.csproj" />
   </Folder>
   <Folder Name="/Tests/">
+    <Project Path="Architecture.Tests/WoW.Two.Sdk.Beta.Be.Architecture.Tests.csproj" />
     <Project Path="Data.Tests/WoW.Two.Sdk.Beta.Be.Data.Tests.csproj" />
     <Project Path="Foundation.Tests/WoW.Two.Sdk.Beta.Be.Foundation.Tests.csproj" />
     <Project Path="Mediator.Tests/WoW.Two.Sdk.Beta.Be.Mediator.Tests.csproj" />

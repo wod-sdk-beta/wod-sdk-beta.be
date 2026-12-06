@@ -6,9 +6,9 @@
     Proves the engine on SQLite via temp-file databases — NO Testcontainers / Docker: apply, drift + repair,
     orphan, @no-transaction, single-applicant SQLite coordination, failure mid-batch, rollback, plus direct
     dialect checks. Postgres integration tests cover advisory locking, enum boundaries and interrupted indexes.
-    Adds a NetArchTest web-freedom guard on the
-    engine namespace. References the core mono-lib and matches its FrameworkReference so Microsoft.Extensions.*
-    resolve from the shared framework rather than CPM-pinned packages.
+    The web-freedom guard on the engine namespace lives in Architecture.Tests. References the core mono-lib and
+    matches its FrameworkReference so Microsoft.Extensions.* resolve from the shared framework rather than
+    CPM-pinned packages.
   -->
 
   <PropertyGroup>
@@ -33,7 +33,6 @@
     <PackageReference Include="AwesomeAssertions" />
     <PackageReference Include="Microsoft.Data.Sqlite" />
     <PackageReference Include="Dapper" />
-    <PackageReference Include="NetArchTest.Rules" />
   </ItemGroup>
 
   <ItemGroup>

@@ -70,7 +70,7 @@ wow-two-sdk-beta.be/
                 ├── Realtime/ Storage/          ← P6
                 ├── Codes/ Geo/ Localization/ Media/ Integrations/
                 ├── Testing/ Testing.Data/ Testing.Integrations/ Testing.Messaging/   ← P0 (parallel track)
-                └── *.Tests/                    ← Data · Foundation · Mediator · Messaging · Migrations · Web
+                └── *.Tests/                    ← Architecture · Data · Foundation · Mediator · Messaging · Migrations · Web
 ```
 
 > **Path convention**: a bare `src/…` in any doc is **code-dir-relative** (`engineering/codebase/wow-two-sdk-beta-be/src/…`), matching the frontend SDK.

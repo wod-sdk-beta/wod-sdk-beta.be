@@ -2,7 +2,7 @@ using AwesomeAssertions;
 using NetArchTest.Rules;
 using WoW.Two.Sdk.Beta.Be.Data.Migrations.Bespoke;
 
-namespace WoW.Two.Sdk.Beta.Be.Migrations.Tests.Architecture;
+namespace WoW.Two.Sdk.Beta.Be.Architecture.Tests.Dependencies;
 
 /// <summary>
 /// Web-freedom guard: the bespoke migrator engine must stay runnable from any host (web startup, the web-free

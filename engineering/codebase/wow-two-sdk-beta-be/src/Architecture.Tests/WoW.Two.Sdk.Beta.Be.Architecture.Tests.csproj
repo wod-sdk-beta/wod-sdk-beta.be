@@ -1,0 +1,56 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    ARCHITECTURE TESTS for the SDK itself (beta-forever exception, like Mediator.Tests / Migrations.Tests).
+
+    The SDK's own architecture tier, required in every backend repo (architecture-tests.md): it reads assemblies and
+    EF models, never a database, network or container — no Docker. Holds:
+      - Naming/       the core mono-lib adopting the kit rules (EntityNamingTestBase) over its runtime assembly;
+      - Dependencies/ the repo-only layer rules, written with NetArchTest;
+      - Kit/          self-tests of the naming bases the Testing and Testing.Data packages ship — a fixture assembly
+                      and an EF model with badly named entities prove each base reports the offender and honours
+                      an exemption. The EF fixture points Npgsql at a host that does not exist: building the model
+                      must never connect.
+    References the core mono-lib and matches its FrameworkReference so Microsoft.Extensions.* resolve from the
+    shared framework rather than CPM-pinned packages.
+  -->
+
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <!-- Test-code conventions clash with latest-recommended-as-error: underscores in test names (CA1707),
+         no ConfigureAwait (CA2007), public-method null guards (CA1062), static-test-class (CA1052),
+         public fixture types (CA1515), xUnit1041 (fixture ctor injection). -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);CA1707;CA2007;CA1062;CA1052;CA1819;CA1515;xUnit1041</WarningsNotAsErrors>
+    <DefaultItemExcludes>$(DefaultItemExcludes);**/obj/**;**/bin/**</DefaultItemExcludes>
+  </PropertyGroup>
+
+  <!-- Match the mono-lib's FrameworkReference so Microsoft.Extensions.* resolve from the shared framework. -->
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+    <PackageReference Include="AwesomeAssertions" />
+    <PackageReference Include="NetArchTest.Rules" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore" />
+    <!-- The EF fixture's provider: configured with a connection string, never connected. -->
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../WoW.Two.Sdk.Beta.Be.csproj" />
+    <!-- The kit under test, and the one the core rules subclass: EntityNamingTestBase, MappedEntityNamingTestBase. -->
+    <ProjectReference Include="../Testing/WoW.Two.Sdk.Beta.Be.Testing.csproj" />
+    <ProjectReference Include="../Testing.Data/WoW.Two.Sdk.Beta.Be.Testing.Data.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+</Project>
