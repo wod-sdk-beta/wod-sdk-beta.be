@@ -83,6 +83,17 @@ github.Requests.Should().ContainSingle(r => r.Authorization == "Bearer token");
   `CountOf(pathAndQuery)` and `CountOfRoute(route)` count them.
 - `SingleClientHttpClientFactory` hands every name a client over the one handler and never disposes it.
 
+### Architecture naming rules (`Architecture/`)
+
+```csharp
+public sealed class EntityNamingTests : EntityNamingTestBase
+{
+    protected override IEnumerable<Assembly> Assemblies => [typeof(OrderEntity).Assembly];
+}
+```
+
+- `EntityNamingTestBase` fails, listing every offender, when a non-abstract type implementing `IEntity` does not end with `Entity`; `Exemptions` lists full type names a repo exempts, each with its reason beside it. See [Architecture.md](Architecture/Architecture.md).
+
 ### Problem responses (`Web/HttpExtensions`)
 
 - `response.ReadProblemAsync()` parses an RFC 7807 body (SDK `code` / `errors` land in `Extensions`); it throws with the raw body when the response is not a problem.

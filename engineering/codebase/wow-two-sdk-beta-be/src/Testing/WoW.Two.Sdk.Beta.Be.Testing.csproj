@@ -7,7 +7,9 @@
     in one package, divided by folders under src/Testing/. Kept SEPARATE from the core mono-lib so a
     production reference to WoW.Two.Sdk.Beta.Be never drags in xUnit / Testcontainers / Docker.
 
-    Self-contained — no reference to the core lib (test helpers only depend on each other).
+    Self-contained — no reference to the core lib (test helpers only depend on each other). The one family
+    reference is the BCL-only Data.Abstractions kernel, so the architecture naming bases (Architecture/) can
+    find entities by their IEntity marker; it carries no package and no framework reference.
   -->
 
   <PropertyGroup>
@@ -50,6 +52,11 @@
     <PackageReference Include="Testcontainers.PostgreSql" />
     <PackageReference Include="Testcontainers.RabbitMq" />
     <PackageReference Include="Testcontainers.Redis" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- IEntity, the marker EntityNamingTestBase scans for. BCL-only; never the core mono-lib. -->
+    <ProjectReference Include="../Data/Abstractions/WoW.Two.Sdk.Beta.Be.Data.Abstractions.csproj" />
   </ItemGroup>
 
 </Project>
