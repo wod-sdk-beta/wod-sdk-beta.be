@@ -8,7 +8,7 @@ namespace WoW.Two.Sdk.Beta.Be.Data.Specs;
 /// Builds the <see cref="EntitySpec"/> of <typeparamref name="TEntity"/> step by step, ending in <see cref="Build"/>.
 /// Marker interfaces fill what the builder leaves unset: <see cref="IHasTableName"/> → table, <c>IKeyedEntity</c> →
 /// key <c>Id</c>, <see cref="IVersioned"/> / <see cref="IHasXmin"/> / <see cref="IRowVersioned"/> → concurrency,
-/// <see cref="ISoftDeletable"/> → soft delete, <c>IHasTenant</c> → tenant.
+/// <see cref="IDeletedTimeAuditable"/> → soft delete, <c>IHasTenant</c> → tenant.
 /// </summary>
 /// <typeparam name="TEntity">The entity type.</typeparam>
 public sealed class EntitySpecBuilder<TEntity>
@@ -109,7 +109,7 @@ public sealed class EntitySpecBuilder<TEntity>
             Properties = _properties.ToDictionary(pair => pair.Key, pair => pair.Value.Spec, StringComparer.Ordinal),
             Indexes = [.. _indexes.Select(index => index.Spec)],
             Concurrency = _concurrency ?? ConventionalToken(type),
-            SoftDeleteProperty = _softDelete ?? (typeof(ISoftDeletable).IsAssignableFrom(type) ? nameof(ISoftDeletable.DeletedAt) : null),
+            SoftDeleteProperty = _softDelete ?? (typeof(IDeletedTimeAuditable).IsAssignableFrom(type) ? nameof(IDeletedTimeAuditable.DeletedAt) : null),
             TenantProperty = _tenant ?? (Implements(type, typeof(IHasTenant<>)) ? "TenantId" : null),
         };
     }

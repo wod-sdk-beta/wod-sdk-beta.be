@@ -19,7 +19,7 @@ public static class EntityModelExtensions
 
             var clrType = entityType.ClrType;
 
-            if (typeof(ISoftDeletable).IsAssignableFrom(clrType))
+            if (typeof(IDeletedTimeAuditable).IsAssignableFrom(clrType))
                 modelBuilder.Entity(clrType).HasQueryFilter(BuildNotDeletedFilter(clrType));
 
             if (typeof(IVersioned).IsAssignableFrom(clrType))
@@ -33,8 +33,8 @@ public static class EntityModelExtensions
     {
         var parameter = Expression.Parameter(clrType, "e");
         var deletedAt = Expression.Property(
-            Expression.Convert(parameter, typeof(ISoftDeletable)),
-            nameof(ISoftDeletable.DeletedAt));
+            Expression.Convert(parameter, typeof(IDeletedTimeAuditable)),
+            nameof(IDeletedTimeAuditable.DeletedAt));
         return Expression.Lambda(Expression.Equal(deletedAt, Expression.Constant(null, typeof(DateTimeOffset?))), parameter);
     }
 }

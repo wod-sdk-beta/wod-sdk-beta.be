@@ -1,11 +1,12 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using WoW.Two.Sdk.Beta.Be.Data.Abstractions;
 using WoW.Two.Sdk.Beta.Be.Identity.CurrentUser;
 
 namespace WoW.Two.Sdk.Beta.Be.Data.EntityFrameworkCore.SoftDelete;
 
-/// <summary>Rewrites a delete into a soft-delete for <see cref="ISoftDeletable"/> entities — sets <c>DeletedAt</c> and (when a user is resolved) <c>DeletedBy</c>.</summary>
+/// <summary>Rewrites a delete into a soft-delete for <see cref="IDeletedTimeAuditable"/> entities — sets <c>DeletedAt</c> and (when an actor is resolved) <c>DeletedBy</c>, and clears <c>DeletedBy</c> together with <c>DeletedAt</c> on restore.</summary>
 public sealed class SoftDeleteInterceptor : SaveChangesInterceptor
 {
     private readonly TimeProvider _timeProvider;
@@ -13,7 +14,7 @@ public sealed class SoftDeleteInterceptor : SaveChangesInterceptor
 
     /// <summary>Initializes a new instance of the <see cref="SoftDeleteInterceptor"/> class.</summary>
     /// <param name="timeProvider">The clock used for the <c>DeletedAt</c> timestamp; falls back to the system clock when null.</param>
-    /// <param name="currentUser">The service resolving the current user id for <c>DeletedBy</c> stamping.</param>
+    /// <param name="currentUser">The service resolving the current actor id for <c>DeletedBy</c> stamping.</param>
     public SoftDeleteInterceptor(TimeProvider timeProvider, ICurrentUserService? currentUser = null)
     {
         _timeProvider = timeProvider ?? TimeProvider.System;
@@ -42,18 +43,25 @@ public sealed class SoftDeleteInterceptor : SaveChangesInterceptor
         if (context is null) return;
 
         var now = _timeProvider.GetUtcNow();
-        var userId = _currentUser?.Id;
+        var actorId = _currentUser?.Id;
 
         foreach (var entry in context.ChangeTracker.Entries())
         {
+            if (entry.Entity is not IDeletedTimeAuditable deletable) continue;
+
+            if (entry.State == EntityState.Modified)
+            {
+                ClearDeletedByOnRestore(entry, deletable);
+                continue;
+            }
+
             if (entry.State != EntityState.Deleted) continue;
-            if (entry.Entity is not ISoftDeletable softDeletable) continue;
 
             entry.State = EntityState.Modified;
-            softDeletable.DeletedAt = now;
+            deletable.DeletedAt = now;
 
-            if (userId is not null && entry.Entity is ISoftDeletableBy<Guid> deletableBy)
-                deletableBy.DeletedBy = userId.Value;
+            if (actorId is not null && entry.Entity is IDeletedActorAuditable<Guid> deletedBy)
+                deletedBy.DeletedBy = actorId.Value;
 
             // EF marks the aggregate's owned types Deleted alongside the parent; keep them Modified so their columns persist.
             foreach (var reference in entry.References)
@@ -61,4 +69,16 @@ public sealed class SoftDeleteInterceptor : SaveChangesInterceptor
                     owned.State = EntityState.Modified;
         }
     }
+
+    // A restore sets DeletedAt back to null; DeletedBy leaves with it, because a live row has no deleter.
+    private static void ClearDeletedByOnRestore(EntityEntry entry, IDeletedTimeAuditable deletable)
+    {
+        if (deletable.DeletedAt is not null || !entry.Property(nameof(IDeletedTimeAuditable.DeletedAt)).IsModified) return;
+        if (!HasDeletedActor(entry.Entity.GetType())) return;
+
+        entry.Property(nameof(IDeletedActorAuditable<Guid>.DeletedBy)).CurrentValue = null;
+    }
+
+    private static bool HasDeletedActor(Type entityType) =>
+        entityType.GetInterfaces().Any(contract => contract.IsGenericType && contract.GetGenericTypeDefinition() == typeof(IDeletedActorAuditable<>));
 }

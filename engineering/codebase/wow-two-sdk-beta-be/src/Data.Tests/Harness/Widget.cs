@@ -6,7 +6,7 @@ using WoW.Two.Sdk.Beta.Be.Messaging.Reliability.Ef;
 namespace WoW.Two.Sdk.Beta.Be.Data.Tests.Harness;
 
 /// <summary>An audited widget — the minimal entity the wiring and guard assertions write through.</summary>
-public sealed class Widget : IKeyedEntity<Guid>, IAuditable, IHasTableName
+public sealed class Widget : IKeyedEntity<Guid>, ICreatedTimeAuditable, IUpdatedTimeAuditable, IHasTableName
 {
     /// <summary>The table this entity maps to.</summary>
     public static string TableName => "widgets";

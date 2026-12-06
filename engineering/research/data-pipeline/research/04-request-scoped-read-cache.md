@@ -186,7 +186,7 @@ Structural mitigations, strongest first:
    Contrast `CacheKeyBuilder.Build(params string[])` (`src/Caching/Core/CacheKeyBuilder.cs:7`) — a `string[]` join, where omitting the tenant is a silent, reviewable-only mistake. A read cache must not repeat that shape.
 3. **`AddScoped`, resolved from the scope's provider. Never a singleton, never a static, never `AsyncLocal`.** `AmbientTenantContext` is a singleton + `AsyncLocal` (`src/Tenancy/Core/AmbientTenantContext.cs:10`) — correct for a *scalar* set once per request, wrong for a *store of rows*: the ambient value flows into every `Task.Run` continuation and every un-suppressed `ExecutionContext` capture, so a detached background continuation inherits a live reference to another request's row set. `HttpContext.Items` is equally wrong — it disappears for the message/saga/outbox/job scopes above.
 4. **Assert on the way *in* to the map, never on the way out.** Once a row is tracked, `Find` will hand it over. The cheap version: at the attach seam, if the entity is `IHasTenant<T>` and its `TenantId` differs from `ITenantContext.TenantId`, **throw** — do not filter, do not skip.
-5. **Make the Dapper read path filter-aware** before it can feed EF: a tenant predicate for `IHasTenant<T>` entities and an `is_deleted` predicate for `ISoftDeletable`, or an explicit opt-out.
+5. **Make the Dapper read path filter-aware** before it can feed EF: a tenant predicate for `IHasTenant<T>` entities and an `is_deleted` predicate for `IDeletedTimeAuditable`, or an explicit opt-out.
 
 Soft delete has the identical shape and a lower severity: a Dapper-read soft-deleted row, once attached, is returned by `Find` even though the EF filter would exclude it.
 

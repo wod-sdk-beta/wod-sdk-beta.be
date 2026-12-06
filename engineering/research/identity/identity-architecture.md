@@ -67,8 +67,8 @@ Generic key `TKey` (default `Guid`). Each implements our Data abstractions so au
 
 | Entity | Key columns (Identity-compatible) | Implements |
 |---|---|---|
-| `IdentityUser<TKey>` | UserName, NormalizedUserName, Email, NormalizedEmail, EmailConfirmed, PasswordHash, SecurityStamp, ConcurrencyStamp, PhoneNumber, PhoneNumberConfirmed, TwoFactorEnabled, LockoutEnd, LockoutEnabled, AccessFailedCount | `IKeyedEntity<TKey>`, `IAuditable`, opt `ISoftDeletable`, opt `IHasTenant<T>` |
-| `IdentityRole<TKey>` | Name, NormalizedName, ConcurrencyStamp | `IKeyedEntity<TKey>`, `IAuditable` |
+| `IdentityUser<TKey>` | UserName, NormalizedUserName, Email, NormalizedEmail, EmailConfirmed, PasswordHash, SecurityStamp, ConcurrencyStamp, PhoneNumber, PhoneNumberConfirmed, TwoFactorEnabled, LockoutEnd, LockoutEnabled, AccessFailedCount | `IKeyedEntity<TKey>`, `ICreatedTimeAuditable`, `IUpdatedTimeAuditable`, opt `IDeletedTimeAuditable`, opt `IHasTenant<T>` |
+| `IdentityRole<TKey>` | Name, NormalizedName, ConcurrencyStamp | `IKeyedEntity<TKey>`, `ICreatedTimeAuditable`, `IUpdatedTimeAuditable` |
 | `IdentityUserRole<TKey>` | UserId, RoleId | `IEntity` (composite key) |
 | `IdentityUserClaim<TKey>` | UserId, ClaimType, ClaimValue | `IKeyedEntity<int>` |
 | `IdentityRoleClaim<TKey>` | RoleId, ClaimType, ClaimValue | `IKeyedEntity<int>` |
@@ -85,8 +85,8 @@ Generic key `TKey` (default `Guid`). Each implements our Data abstractions so au
 | Need | Shipped |
 |---|---|
 | Entity keying | `IKeyedEntity<TId>` |
-| Audit columns | `IAuditable` (`CreatedAt`/`UpdatedAt`) + audit `SaveChangesInterceptor` |
-| Soft delete | `ISoftDeletable` + interceptor + query filter |
+| Audit columns | `ICreatedTimeAuditable` + `IUpdatedTimeAuditable` (`CreatedAt`/`UpdatedAt`) + audit `SaveChangesInterceptor` |
+| Soft delete | `IDeletedTimeAuditable` + interceptor + query filter |
 | Concurrency | `IRowVersioned` / `IHasXmin` / `IVersioned` |
 | Multi-tenant | `IHasTenant<TTenantId>` |
 | CRUD base | `IRepository<TEntity,TId>` / `IReadRepository<TEntity,TId>` |

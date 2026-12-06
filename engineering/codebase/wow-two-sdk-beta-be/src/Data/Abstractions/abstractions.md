@@ -16,7 +16,7 @@ The package layers in three tiers:
 |---|---|---|
 | **1. Marker** | `IEntity` | Every persisted domain type. Empty marker. |
 | **2. PK contract** | `IKeyedEntity<TId>` | Adds `Id` of type `TId`. Constraint: `TId : notnull, IEquatable<TId>`. |
-| **3. Traits** | `IAuditable`, `IAuditableBy<TUserId>`, `ISoftDeletable`, `ISoftDeletableBy<TUserId>`, `IHasTenant<TTenantId>`, `IRowVersioned`, `IHasXmin`, `IVersioned` | Opt-in capabilities. All derive from `IEntity`. |
+| **3. Traits** | `ICreatedTimeAuditable`, `ICreatedActorAuditable<TActorId>`, `IUpdatedTimeAuditable`, `IUpdatedActorAuditable<TActorId>`, `IDeletedTimeAuditable`, `IDeletedActorAuditable<TActorId>`, `IHasTenant<TTenantId>`, `IRowVersioned`, `IHasXmin`, `IVersioned` | Opt-in capabilities. All derive from `IEntity`. |
 
 ## Full reference
 
@@ -24,14 +24,12 @@ The package layers in three tiers:
 |---|---|---|
 | `IEntity` | (marker) | Base for all persisted types |
 | `IKeyedEntity<TId>` | `Id` | EF Core via `HasKey`; repositories; specifications |
-| `ICreationAuditable` | `CreatedAt` | `…Data.EntityFrameworkCore.Audit` |
-| `IModificationAuditable` | `UpdatedAt` | `…Data.EntityFrameworkCore.Audit` |
-| `IAuditable` | (composite of the two above) | `…Data.EntityFrameworkCore.Audit` |
-| `ICreationAuditableBy<TUserId>` | `CreatedBy` | `…Data.EntityFrameworkCore.Audit` |
-| `IModificationAuditableBy<TUserId>` | `UpdatedBy` | `…Data.EntityFrameworkCore.Audit` |
-| `IAuditableBy<TUserId>` | (composite of the two above) | `…Data.EntityFrameworkCore.Audit` |
-| `ISoftDeletable` | `DeletedAt` (deleted once set; `deleted_at timestamptz NULL`) | `…Data.EntityFrameworkCore.SoftDelete` |
-| `ISoftDeletableBy<TUserId>` | `DeletedBy` | `…Data.EntityFrameworkCore.SoftDelete` |
+| `ICreatedTimeAuditable` | `CreatedAt` (stamped once on insert, never changed) | `…Data.EntityFrameworkCore.Audit` |
+| `ICreatedActorAuditable<TActorId>` · `ICreatedActorAuditable` | `CreatedBy` | `…Data.EntityFrameworkCore.Audit` |
+| `IUpdatedTimeAuditable` | `UpdatedAt` (stamped on every update) | `…Data.EntityFrameworkCore.Audit` |
+| `IUpdatedActorAuditable<TActorId>` · `IUpdatedActorAuditable` | `UpdatedBy` | `…Data.EntityFrameworkCore.Audit` |
+| `IDeletedTimeAuditable` | `DeletedAt` (deleted once set; `deleted_at timestamptz NULL`) | `…Data.EntityFrameworkCore.SoftDelete` |
+| `IDeletedActorAuditable<TActorId>` · `IDeletedActorAuditable` | `DeletedBy` (nullable; set and cleared together with `DeletedAt`) | `…Data.EntityFrameworkCore.SoftDelete` |
 | `IHasTenant<TTenantId>` | `TenantId` | `…Tenancy.PerRow` (P5) |
 | `IRowVersioned` | `RowVersion` | `…Data.EntityFrameworkCore.SqlServer` |
 | `IHasXmin` | `Xmin` | `…Data.EntityFrameworkCore.Postgres` |
@@ -53,7 +51,7 @@ public sealed record Channel : IKeyedEntity<Guid>
 ### Auditable + soft-deletable
 
 ```csharp
-public sealed record Channel : IKeyedEntity<Guid>, IAuditable, ISoftDeletable
+public sealed record Channel : IKeyedEntity<Guid>, ICreatedTimeAuditable, IUpdatedTimeAuditable, IDeletedTimeAuditable
 {
     public required Guid Id { get; init; }
     public required string Slug { get; init; }
@@ -66,10 +64,10 @@ public sealed record Channel : IKeyedEntity<Guid>, IAuditable, ISoftDeletable
 }
 ```
 
-### Append-only entity (creation half only)
+### Append-only entity (creation traits only)
 
 ```csharp
-public sealed record AuditLogEntry : IKeyedEntity<Guid>, ICreationAuditable, ICreationAuditableBy<Guid>
+public sealed record AuditLogEntry : IKeyedEntity<Guid>, ICreatedTimeAuditable, ICreatedActorAuditable
 {
     public required Guid Id { get; init; }
     public required string Action { get; init; }
@@ -84,7 +82,9 @@ public sealed record AuditLogEntry : IKeyedEntity<Guid>, ICreationAuditable, ICr
 
 ```csharp
 public sealed record Order :
-    IKeyedEntity<Guid>, IAuditable, IAuditableBy<Guid>, ISoftDeletable, ISoftDeletableBy<Guid>,
+    IKeyedEntity<Guid>,
+    ICreatedTimeAuditable, ICreatedActorAuditable, IUpdatedTimeAuditable, IUpdatedActorAuditable,
+    IDeletedTimeAuditable, IDeletedActorAuditable,
     IHasTenant<Guid>, IHasXmin
 {
     public required Guid Id { get; init; }
@@ -109,7 +109,7 @@ public sealed record Order :
 [ValueObject<Guid>]
 public readonly partial struct OrderId;
 
-public sealed record Order : IKeyedEntity<OrderId>, IAuditable
+public sealed record Order : IKeyedEntity<OrderId>, ICreatedTimeAuditable, IUpdatedTimeAuditable
 {
     public required OrderId Id { get; init; }
     // …
@@ -122,8 +122,9 @@ public sealed record Order : IKeyedEntity<OrderId>, IAuditable
 - **`TId : notnull, IEquatable<TId>`** — Guid, int, long, string, Vogen IDs all satisfy. Enables boxing-free PK equality.
 - **No `TableName` on `IEntity`** — storage names belong in `IEntityTypeConfiguration<T>` (EF Core) or `[Table]` attribute (Dapper).
 - **All traits derive from `IEntity`** — the marker propagates transitively; consumers rarely write `: IEntity` directly.
-- **Audit splits by lifecycle phase** — `ICreationAuditable` / `IModificationAuditable` (and the `…By` actor variants) compose into `IAuditable` / `IAuditableBy<TUserId>`. Append-only entities (outbox, events, logs, raw ingestion) implement only the creation half — no phantom `UpdatedAt`.
-- **`…By` user-id is a value type** — `IAuditableBy<TUserId>` / `ISoftDeletableBy<TUserId>` constrain `TUserId : struct` (Guid, int, long, Vogen struct).
+- **Audit splits by lifecycle phase and dimension** — each of `ICreated…`, `IUpdated…`, `IDeleted…` comes as a `Time` trait and an `Actor` trait, named `I{Verb}{Dimension}Auditable`. No interface combines two traits; an entity lists the ones it has. Append-only entities (outbox, events, logs, raw ingestion) implement only the creation traits — no phantom `UpdatedAt`.
+- **Actor ids are value types** — `I{Created,Updated,Deleted}ActorAuditable<TActorId>` constrain `TActorId : struct` (Guid, int, long, Vogen struct); the plain form fixes `Guid`, which is what the interceptors stamp.
+- **Soft delete is `DeletedAt` alone** — set means deleted, null means live. `DeletedBy` is nullable, set together with `DeletedAt` when an actor is known and cleared together with it on restore.
 - **Concurrency markers** — `IRowVersioned` (SqlServer, `byte[]`), `IHasXmin` (Postgres, `uint`), and `IVersioned` (portable numeric, `uint`) are separate; pick the one matching your provider. EF Core checks them (`AppDbContextBase` increments `IVersioned`); the Dapper repository checks them too and raises `ConcurrencyConflictException`.
 
 ## See also

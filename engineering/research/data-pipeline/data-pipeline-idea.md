@@ -9,7 +9,7 @@
 - CQRS repository split — reads via Dapper (`IReadRepository<TEntity, TId>`), writes via EF (`IWriteRepository<TEntity, TId>`); `AddCqrsRepositories`
 - shared `NpgsqlDataSource` consumed by **both** EF Core and Dapper, so they can share a connection
 - `Caching/` — `ICache`, `CacheKeyBuilder`, HybridCache adapter (L1 memory + L2 Redis)
-- entity abstractions incl. `IHasXmin`, `IRowVersioned`, `IVersioned`, `IAuditable`, `ISoftDeletable`
+- entity abstractions incl. `IHasXmin`, `IRowVersioned`, `IVersioned`, `ICreatedTimeAuditable`, `IUpdatedTimeAuditable`, `IDeletedTimeAuditable`
 - **no pipeline** — nothing composes these; a caller picks a repository and calls it
 
 ## The problems (owner's framing)

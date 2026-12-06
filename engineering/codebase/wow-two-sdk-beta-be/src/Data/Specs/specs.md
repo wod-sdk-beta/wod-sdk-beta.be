@@ -22,7 +22,7 @@ builder.Services.AddEntitySpecs(typeof(OrderSpec).Assembly);                // o
 ```
 
 - Marker interfaces fill unset parts: `IHasTableName` → table, `IKeyedEntity` → key `Id`, `IVersioned` → `Counter`,
-  `IHasXmin` → `Xmin`, `IRowVersioned` → `RowVersion`, `ISoftDeletable` → soft delete, `IHasTenant` → tenant.
+  `IHasXmin` → `Xmin`, `IRowVersioned` → `RowVersion`, `IDeletedTimeAuditable` → soft delete, `IHasTenant` → tenant.
 - Concurrency kinds: `Counter` (incremented on save), `Stamp` (replaced with a fresh GUID on save), `RowVersion`
   (SQL Server), `Xmin` (PostgreSQL).
 - A mapper that cannot express a feature follows `Data:Specs:Unsupported`: `Throw` (default) names every feature while

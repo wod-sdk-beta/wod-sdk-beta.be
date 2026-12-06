@@ -115,7 +115,7 @@ probe=# select xmin, * from t;    →   xmin | id | name
 
 ### 4.1 The repo's audit fields are **not** shadow state
 
-`ICreationAuditable.CreatedAt`, `IModificationAuditable.UpdatedAt`, `ISoftDeletable.IsDeleted`/`DeletedAt`, `I*AuditableBy<T>.CreatedBy`/`UpdatedBy` are all declared as real CLR `{ get; set; }` properties on the interfaces (`src/Data/Abstractions/`). So in this SDK they are ordinary mapped properties — Dapper can populate them, and `Update()` will happily null them. The probe confirmed `Update()` wrote `created_at = 0001-01-01`. Only the interceptor's explicit `IsModified = false` guard saves `CreatedAt` (`src/Data/EntityFrameworkCore/Audit/AuditInterceptor.cs:75`) — and it guards *only* `CreatedAt` and `CreatedBy`. Everything else is unprotected.
+`ICreatedTimeAuditable.CreatedAt`, `IUpdatedTimeAuditable.UpdatedAt`, `IDeletedTimeAuditable.DeletedAt`, `I{Created,Updated,Deleted}ActorAuditable<T>.CreatedBy`/`UpdatedBy`/`DeletedBy` are all declared as real CLR `{ get; set; }` properties on the interfaces (`src/Data/Abstractions/`). So in this SDK they are ordinary mapped properties — Dapper can populate them, and `Update()` will happily null them. The probe confirmed `Update()` wrote `created_at = 0001-01-01`. Only the interceptor's explicit `IsModified = false` guard saves `CreatedAt` (`src/Data/EntityFrameworkCore/Audit/AuditInterceptor.cs:75`) — and it guards *only* `CreatedAt` and `CreatedBy`. Everything else is unprotected.
 
 Consumer models may still declare genuine shadow properties, so §4.2 matters for the general contract.
 
@@ -166,7 +166,7 @@ The pattern: **absent is safe, half-present is dangerous.** A `null` owned refer
 - Dapper reads the same row fine (Dapper never sees the filter)
 - `Attach` + mutate + `SaveChanges` → `UPDATE products SET name = @p0 WHERE id = @p1 AND xmin = @p2` → **succeeds**, row stays `is_deleted = true` with a new name
 
-So a soft-deleted row can be read by Dapper, cached, attached, and written — a logically-deleted aggregate silently accepting mutations. Neither `ISoftDeletable`'s filter (`src/Data/EntityFrameworkCore/EntityModelConventions.cs:23`) nor the opt-in `ApplySoftDeleteFilter` (`src/Data/EntityFrameworkCore/SoftDelete/SoftDeleteModelBuilderExtensions.cs:26`) protects the write path. The read side has to apply the predicate itself.
+So a soft-deleted row can be read by Dapper, cached, attached, and written — a logically-deleted aggregate silently accepting mutations. Neither `IDeletedTimeAuditable`'s filter (`src/Data/EntityFrameworkCore/EntityModelConventions.cs:23`) nor the opt-in `ApplySoftDeleteFilter` (`src/Data/EntityFrameworkCore/SoftDelete/SoftDeleteModelBuilderExtensions.cs:26`) protects the write path. The read side has to apply the predicate itself.
 
 Minor related note: both of those call the **unnamed** `HasQueryFilter`, which replaces rather than accumulates. EF 10 adds *named* query filters (`HasQueryFilter("SoftDeletionFilter", ...)` + `IgnoreQueryFilters(["SoftDeletionFilter"])`) which do accumulate and can be disabled selectively — relevant if the pipeline ever needs to read soft-deleted rows deliberately. Out of scope for question 1; worth a line in whichever doc owns filters.
 
@@ -225,7 +225,7 @@ Verified: `Where(x => x.Id == id && x.Version == 7).ExecuteUpdateAsync(s => s.Se
 4. **Attach must be root-only.** A Dapper multi-map read that populates collection navigations turns any child with a default key into an `INSERT`. If graph attach is ever needed, it must go through `ChangeTracker.TrackGraph` with an explicit per-node policy, never bare `Attach`.
 5. **The request-scoped read cache and the `DbContext` change tracker are two identity maps and they will collide.** One instance per key per context is enforced with an exception; a tracked partial entity silently wins over any later EF query for that key. Pick one: either the pipeline attaches into the scoped `DbContext` and treats the change tracker *as* the read cache (Dapper reads register there), or it never attaches during the read phase and defers all attaching to the write step. Running both maps independently is the failure mode, not a compromise.
 6. **Never disable `AutoDetectChangesEnabled` in the pipeline** without calling `DetectChanges()` explicitly — it silently disarms `AuditInterceptor`, `SoftDeleteInterceptor`, and the `IVersioned` increment.
-7. **The soft-delete filter protects reads only.** The pipeline's read layer must apply the `ISoftDeletable` predicate itself, because both Dapper and the attach/write path bypass it entirely.
+7. **The soft-delete filter protects reads only.** The pipeline's read layer must apply the `IDeletedTimeAuditable` predicate itself, because both Dapper and the attach/write path bypass it entirely.
 8. **The performance goal is met, so optimize only for correctness.** `Attach` costs 0 SQL. There is no round-trip argument for or against any of the three shapes in §9 — they are all one statement. The whole decision is a safety decision.
 
 ---
@@ -269,7 +269,7 @@ probe=# select xmin, * from t;   →   xmin | id | name
 
 **Repo (read directly):**
 - `src/Directory.Packages.props` — EF Core 10.0.3, Npgsql(.EFCore.PostgreSQL) 10.0.0, Dapper 2.1.66
-- `src/Data/Abstractions/{IHasXmin,IRowVersioned,IVersioned,IAuditable,ICreationAuditable,IModificationAuditable,ISoftDeletable,IKeyedEntity}.cs`
+- `src/Data/Abstractions/{IHasXmin,IRowVersioned,IVersioned,ICreatedTimeAuditable,IUpdatedTimeAuditable,IDeletedTimeAuditable,IKeyedEntity}.cs`
 - `src/Data/EntityFrameworkCore/EntityModelConventions.cs:23,26` · `AppDbContextBase.cs:48,55,59-63`
 - `src/Data/EntityFrameworkCore/Postgres/PostgresModelBuilderExtensions.cs:20-25` · `SqlServer/SqlServerModelBuilderExtensions.cs:20-22`
 - `src/Data/EntityFrameworkCore/Audit/AuditInterceptor.cs:49,66,71,75,100` · `SoftDelete/SoftDeleteInterceptor.cs`, `SoftDeleteModelBuilderExtensions.cs:26`

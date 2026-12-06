@@ -65,7 +65,7 @@
 | id | what it asserts | type | what breaks if absent |
 |---|---|---|---|
 | P1-01 | `EntityReadProfile` is projected from EF model metadata — soft-delete / tenant / `HasXmin` derived, never re-declared | integration | two registries drift; D2 and D3 return per-entity, forever, on every new model |
-| P1-02 | `SqlRead.Filters<T>()` emits the soft-delete predicate for `ISoftDeletable`, nothing for a plain entity | unit | **F9** — Dapper serves rows EF hides; `repositories.md` claims the two repos are interchangeable |
+| P1-02 | `SqlRead.Filters<T>()` emits the soft-delete predicate for `IDeletedTimeAuditable`, nothing for a plain entity | unit | **F9** — Dapper serves rows EF hides; `repositories.md` claims the two repos are interchangeable |
 | P1-03 | composed SQL actually hides a soft-deleted row against real PG | integration | a correct string that queries wrong (casing / parameter naming) — `SqlNaming` globals make this the likely failure, not the string |
 | P1-04 | `Columns<T>()` names and aliases `xmin`; the read returns `Xmin != 0` | integration | **D3** — every `IHasXmin` attach-write throws `DbUpdateConcurrencyException` 100% of the time |
 | P1-05 | xmin round-trips Dapper → attach → save: `UPDATE … WHERE xmin = @p` affects exactly 1 row | integration | P1-04 passes while the value lands in the wrong CLR property or the wrong type (`uint`↔`xid`) — selected but unusable |

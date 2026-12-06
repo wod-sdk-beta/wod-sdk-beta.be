@@ -122,7 +122,6 @@ SDK vectors without a group of their own below; each row is the vector's next co
 | Partial updates and a second `DbContext` per session | feature | Deferred by the owner's fixed constraints |
 | Mine Marten for the session and hook design | engineering | [Verdict](../research/data-pipeline/data-pipeline-verdict.md): Marten and Wolverine cover most of it, on a document store |
 | Benchmark attach, savepoints and HybridCache reads | engineering | The attach win is unmeasured; no BenchmarkDotNet yet |
-| Replace the audit traits with `I{Created,Updated,Deleted}{Time,Actor}Auditable` | engineering | `entity-contracts.md` § Traits (developer, 2026-12-03): plain actor traits default to `Guid`; `DeletedBy` nullable; `IAuditable`, `IAuditableBy` and `ISoftDeletable*` go; update consumers |
 | Add a fixed system user id for writes no person made | engineering | `entity-contracts.md` § Traits (developer, 2026-12-03); SCFD stamps `setup` as text today |
 
 ---

@@ -89,7 +89,7 @@ public sealed class EntitySpecTests
             .FindEntityType(typeof(Ledger))!.FindProperty(nameof(Ledger.Xmin))!.IsConcurrencyToken.Should().BeFalse();
     }
 
-    public sealed class Order : IKeyedEntity<Guid>, ISoftDeletable
+    public sealed class Order : IKeyedEntity<Guid>, IDeletedTimeAuditable
     {
         public Guid Id { get; set; }
 

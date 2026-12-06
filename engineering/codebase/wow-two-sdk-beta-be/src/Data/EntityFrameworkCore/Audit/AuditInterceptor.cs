@@ -6,7 +6,7 @@ using WoW.Two.Sdk.Beta.Be.Identity.CurrentUser;
 
 namespace WoW.Two.Sdk.Beta.Be.Data.EntityFrameworkCore.Audit;
 
-/// <summary>Stamps creation and modification audit fields on entities implementing the audit interfaces.</summary>
+/// <summary>Stamps the created and updated time and actor fields on entities implementing the time and actor audit traits.</summary>
 public sealed class AuditInterceptor : SaveChangesInterceptor
 {
     private readonly TimeProvider _timeProvider;
@@ -14,7 +14,7 @@ public sealed class AuditInterceptor : SaveChangesInterceptor
 
     /// <summary>Initializes a new instance of the <see cref="AuditInterceptor"/> class.</summary>
     /// <param name="timeProvider">The clock used for audit timestamps; falls back to the system clock when null.</param>
-    /// <param name="currentUser">The service resolving the current user id for <c>CreatedBy</c> and <c>UpdatedBy</c> stamping.</param>
+    /// <param name="currentUser">The service resolving the current actor id for <c>CreatedBy</c> and <c>UpdatedBy</c> stamping.</param>
     public AuditInterceptor(TimeProvider timeProvider, ICurrentUserService? currentUser = null)
     {
         _timeProvider = timeProvider ?? TimeProvider.System;
@@ -45,14 +45,14 @@ public sealed class AuditInterceptor : SaveChangesInterceptor
         if (context is null) return;
 
         var now = _timeProvider.GetUtcNow();
-        var userId = _currentUser?.Id;
+        var actorId = _currentUser?.Id;
 
         foreach (var entry in context.ChangeTracker.Entries())
         {
             if (entry.State is not (EntityState.Added or EntityState.Modified)) continue;
 
             StampTimestamps(entry, now);
-            StampUserIds(entry, userId);
+            StampActorIds(entry, actorId);
         }
     }
 
@@ -60,45 +60,45 @@ public sealed class AuditInterceptor : SaveChangesInterceptor
     {
         if (entry.State == EntityState.Added)
         {
-            if (entry.Entity is ICreationAuditable created && created.CreatedAt == default)
+            if (entry.Entity is ICreatedTimeAuditable created && created.CreatedAt == default)
                 created.CreatedAt = now;
 
-            if (entry.Entity is IModificationAuditable modified && modified.UpdatedAt == default)
-                modified.UpdatedAt = now;
+            if (entry.Entity is IUpdatedTimeAuditable updated && updated.UpdatedAt == default)
+                updated.UpdatedAt = now;
         }
         else
         {
-            if (entry.Entity is IModificationAuditable modified)
-                modified.UpdatedAt = now;
+            if (entry.Entity is IUpdatedTimeAuditable updated)
+                updated.UpdatedAt = now;
 
             // Preserve CreatedAt — never overwrite on update.
-            if (entry.Entity is ICreationAuditable)
-                entry.Property(nameof(ICreationAuditable.CreatedAt)).IsModified = false;
+            if (entry.Entity is ICreatedTimeAuditable)
+                entry.Property(nameof(ICreatedTimeAuditable.CreatedAt)).IsModified = false;
         }
     }
 
-    private static void StampUserIds(EntityEntry entry, Guid? userId)
+    private static void StampActorIds(EntityEntry entry, Guid? actorId)
     {
-        if (userId is null) return;
+        if (actorId is null) return;
 
-        var id = userId.Value;
+        var id = actorId.Value;
 
         if (entry.State == EntityState.Added)
         {
-            if (entry.Entity is ICreationAuditableBy<Guid> createdBy && createdBy.CreatedBy == default)
+            if (entry.Entity is ICreatedActorAuditable<Guid> createdBy && createdBy.CreatedBy == default)
                 createdBy.CreatedBy = id;
 
-            if (entry.Entity is IModificationAuditableBy<Guid> modifiedBy)
-                modifiedBy.UpdatedBy = id;
+            if (entry.Entity is IUpdatedActorAuditable<Guid> updatedBy)
+                updatedBy.UpdatedBy = id;
         }
         else
         {
-            if (entry.Entity is IModificationAuditableBy<Guid> modifiedBy)
-                modifiedBy.UpdatedBy = id;
+            if (entry.Entity is IUpdatedActorAuditable<Guid> updatedBy)
+                updatedBy.UpdatedBy = id;
 
             // Preserve CreatedBy — never overwrite on update.
-            if (entry.Entity is ICreationAuditableBy<Guid>)
-                entry.Property(nameof(ICreationAuditableBy<Guid>.CreatedBy)).IsModified = false;
+            if (entry.Entity is ICreatedActorAuditable<Guid>)
+                entry.Property(nameof(ICreatedActorAuditable<Guid>.CreatedBy)).IsModified = false;
         }
     }
 }
