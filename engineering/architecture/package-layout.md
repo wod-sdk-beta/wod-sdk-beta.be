@@ -1,6 +1,6 @@
 # Package layout
 
-*Last updated: 2026-10-29*
+*Last updated: 2026-12-07*
 
 > SDK-internal architecture — the repo/package shape, layering rule, package-id grammar, and the three-layer doc strategy for this mono-lib.
 > Code-style conventions (naming, documentation) are **centralized** in `wow-two-ws/conventions/` and apply to this repo too; only layout/registry live here.
@@ -43,8 +43,7 @@ src/
 ├── Directory.Packages.props           ← centralized package versions
 ├── .editorconfig                      ← rules for entire src/
 │
-├── Meta/
-│   └── WoW.Two.Sdk.Beta.Be/           ← meta-package — refs curated set
+├── Meta/                             ← host composition in the core package
 │
 ├── Foundation/                        ← P1 — leaf-level deps
 │   ├── Time/         → WoW.Two.Sdk.Beta.Be.Foundation.Time
@@ -93,11 +92,13 @@ apps/                                  ← (planned) sandbox sibling of src/
 └── playground/                        ← Aspire AppHost end-to-end demo
 ```
 
-## Per-package folder shape
+## Core capability folder shape
+
+The core project compiles these folders into `WoW2.Sdk.Beta.Be`. The [package registry](package-registry.md#published-package-family)
+lists the projects that produce NuGets.
 
 ```
 src/<area>/<package>/
-├── WoW.Two.Sdk.Beta.Be.<Domain>.csproj
 ├── <Module>Module.cs                      ← `Add<Module>` IServiceCollection extension
 ├── <Public types>.cs                      ← API surface
 ├── Internal/                              ← anything `internal class`
@@ -119,7 +120,8 @@ The package-id / folder / namespace shape is SDK-architecture and lives here. **
 - **Namespace**: follows the folder tree under `WoW.Two.Sdk.Beta.Be`, file-scoped (`namespace WoW.Two.Sdk.Beta.Be.Time;`)
 - **Linux CI is case-sensitive** — build-file path globs (`DefaultItemExcludes`, `.slnx` paths, workflow `dotnet pack` paths) must match the on-disk PascalCase exactly; a lowercased path silently no-ops on `ubuntu-latest`
 
-Examples: `WoW.Two.Sdk.Beta.Be` (meta) · `…Be.Caching.Redis` · `…Be.Identity.OAuth.Google` · `…Be.Testing.Containers.Postgres`.
+The core package ID is `WoW2.Sdk.Beta.Be`. Its capability namespaces include
+`WoW.Two.Sdk.Beta.Be.Foundation.Validation` and `WoW.Two.Sdk.Beta.Be.Caching.Redis`.
 
 ## Layering rule
 
@@ -150,7 +152,7 @@ Single `WoW.Two.Sdk.Beta.Be.slnx` at `src/` root, split into `Libraries` and `Te
 
 ## Versioning
 
-- All packages ship as `10.y.z-beta`.
+- All packages ship as `11.y.z-beta`.
 - Single version across all eight packages — bumped together by CI on push to `main`; the kernel versions in lockstep with core.
 - Consumers should pin exact versions for stability
 

@@ -1,11 +1,11 @@
-# WoW.Two.Sdk.Beta.Be.Validation
+# Foundation validation
 
-> FluentValidation registration helpers — assembly scanning by convention.
+> Declarative FluentValidation rules with the SDK's shared validation contract.
 
 ## Install
 
 ```
-dotnet add package WoW.Two.Sdk.Beta.Be.Validation
+dotnet add package WoW2.Sdk.Beta.Be
 ```
 
 ## Usage
@@ -30,6 +30,9 @@ public class CreateUserValidator : AbstractValidator<CreateUserRequest>
     }
 }
 ```
+
+Consume validation through the Foundation `IValidator<T>` contract. The `FluentValidationAdapter<T>`
+projects errors and their field paths, rule codes and operands into `ValidationError` and `FieldError`.
 
 Use external validation for request, entity, and value-object data by default. Validate a copied or deserialized candidate at the boundary that accepts it for use or persistence. Constructor guards remain for programmer preconditions; constructor data checks require an exceptional type contract that documents how copies and deserialization preserve the invariant.
 

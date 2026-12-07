@@ -1,27 +1,34 @@
 # Package registry
 
-*Last updated: 2026-11-02*
+*Last updated: 2026-12-07*
 
 > The eight published NuGets and the capability areas compiled into them.
 
 ## Published package family
 
-| Package | Role |
-|---|---|
-| `WoW2.Sdk.Beta.Be` | production mono library |
-| `WoW2.Sdk.Beta.Be.Abstractions` | BCL-only kernel: `Result` family, `AppError` family, `IEvent`, `ICurrentUserService` / `UserKind`; core depends on it (unreleased, first ships with the next core release) |
-| `WoW2.Sdk.Beta.Be.Data.Abstractions` | web-free data contracts |
-| `WoW2.Sdk.Beta.Be.Data.Migrations.Cli` | `wow-migrate` .NET tool: the image's migrate verb tree (`check` · `plan` · `apply` (`--dry-run`) · `seed` · `sets` · `rollback` · `forget` · `repair` · `baseline` · `claim` · `locks` · `unlock`, `--confirm <db>`, exits `0`–`3`, the `migrate-result` line) plus `new` · `promote`, over one set or a `--sets` manifest; an owned set names its `--owner-instance` |
-| `WoW2.Sdk.Beta.Be.Testing` | base test helpers |
-| `WoW2.Sdk.Beta.Be.Testing.Data` | data test helpers |
-| `WoW2.Sdk.Beta.Be.Testing.Integrations` | integration-client test doubles |
-| `WoW2.Sdk.Beta.Be.Testing.Messaging` | messaging test harness |
+| NuGet package ID | Project | Provides |
+|---|---|---|
+| `WoW2.Sdk.Beta.Be` | [Core](../codebase/wow-two-sdk-beta-be/src/WoW.Two.Sdk.Beta.Be.csproj) | Application SDK, including [Foundation validation](#foundation-validation), host defaults, mediator and data adapters. |
+| `WoW2.Sdk.Beta.Be.Abstractions` | [Abstractions](../codebase/wow-two-sdk-beta-be/src/Abstractions/WoW.Two.Sdk.Beta.Be.Abstractions.csproj) | BCL-only kernel with result and error types, event and current-user contracts, and shared identifier contracts and patterns. |
+| `WoW2.Sdk.Beta.Be.Data.Abstractions` | [Data Abstractions](../codebase/wow-two-sdk-beta-be/src/Data/Abstractions/WoW.Two.Sdk.Beta.Be.Data.Abstractions.csproj) | Web-free entity and repository contracts and the database connection factory contract. |
+| `WoW2.Sdk.Beta.Be.Data.Migrations.Cli` | [Migration CLI](../codebase/wow-two-sdk-beta-be/src/Data/Migrations/cli/WoW.Two.Sdk.Beta.Be.Data.Migrations.Cli.csproj) | The `wow-migrate` .NET tool for PostgreSQL migration sets, including check, plan, apply, seed, rollback, repair and authoring commands. |
+| `WoW2.Sdk.Beta.Be.Testing` | [Testing](../codebase/wow-two-sdk-beta-be/src/Testing/WoW.Two.Sdk.Beta.Be.Testing.csproj) | Test hosts, assertions, fakes, snapshots, WireMock and container fixtures. |
+| `WoW2.Sdk.Beta.Be.Testing.Data` | [Testing Data](../codebase/wow-two-sdk-beta-be/src/Testing.Data/WoW.Two.Sdk.Beta.Be.Testing.Data.csproj) | Migration harnesses and database fixtures. |
+| `WoW2.Sdk.Beta.Be.Testing.Integrations` | [Testing Integrations](../codebase/wow-two-sdk-beta-be/src/Testing.Integrations/WoW.Two.Sdk.Beta.Be.Testing.Integrations.csproj) | Test doubles for GitHub and container registry clients. |
+| `WoW2.Sdk.Beta.Be.Testing.Messaging` | [Testing Messaging](../codebase/wow-two-sdk-beta-be/src/Testing.Messaging/WoW.Two.Sdk.Beta.Be.Testing.Messaging.csproj) | Event bus and saga test harnesses. |
 
-All eight share one evaluated version and publish in lockstep. The rows below track capability areas,
-not additional package outputs.
+The [release workflow](../../.github/workflows/publish.yml) packs these eight projects at the same version.
+The capability tables use implementation-area labels. Use the NuGet IDs above to install the packages.
 
 The family shipped as `WoW2.Sdk.Backend.Beta[.*]` (namespace `WoW.Two.Sdk.Backend.Beta`) through
 `10.0.66-beta`; the version sequence continues under the `WoW2.Sdk.Beta.Be` IDs.
+
+### Foundation validation
+
+`WoW2.Sdk.Beta.Be` ships the Foundation validation capability. Declare rules with
+FluentValidation's `AbstractValidator<T>`. Register them with `AddFluentValidatorsFromAssemblies(...)`
+and consume the SDK's `IValidator<T>` contract. `FluentValidationAdapter<T>` projects rule failures
+to `ValidationError` and `FieldError`. See the [validation guide](../codebase/wow-two-sdk-beta-be/src/Foundation/Validation/validation.md).
 
 ---
 
@@ -56,14 +63,14 @@ publication was recorded in the adoption track. Consumer upgrades are separate.
 
 ## Meta — composition root
 
-| Package | Niche | Status |
+| Capability | Purpose | Status |
 |---|---|---|
 | `WoW.Two.Sdk.Beta.Be` (root, `src/Meta/`) | `AddApiDefaults()` / `UseApiDefaults()` — one-import P1 boot floor (Serilog + OTel + health + proxy hosting + OpenAPI + problem details + rate limit + output cache + compression + optional CORS/validators). Auth/mediator/data stay explicit. | shipped |
 | `WoW.Two.Sdk.Beta.Be.Meta` (`ServiceHost`) | `ServiceHost.RunAsync(args, configureBuilder, configureApp, verbs)` — a service's whole `Program.cs`: pre-host verbs (`AddPreHostVerb`, before any builder), host verbs (`AddHostVerb`, built-in `migrate` and `config`) on the built services without serving, anything else serves after the boot's config checks | implemented (unreleased) |
 
 ## P0 — Testing scaffold (parallel track)
 
-| Package | Niche | Status |
+| Capability | Purpose | Status |
 |---|---|---|
 | `WoW.Two.Sdk.Beta.Be.Testing` | Core test host (`WebApiTestHost<TProgram>`), `WebApiTestBase<TProgram>` xUnit base, async fixture interfaces | shipped |
 | `WoW.Two.Sdk.Beta.Be.Testing.Assertions` | Bundles AwesomeAssertions + Shouldly | shipped |
@@ -85,13 +92,13 @@ publication was recorded in the adoption track. Consumer upgrades are separate.
 
 ### Foundation
 
-| Package | Niche | Status |
+| Capability | Purpose | Status |
 |---|---|---|
 | `WoW.Two.Sdk.Beta.Be.Time` | `AddTimeProviders`, `TimeZoneHelpers`, `CronExpressionParser`; NodaTime + Cronos + TimeZoneConverter | shipped |
 | `WoW.Two.Sdk.Beta.Be.Foundation.Errors` | `AppError` / `AppErrorType` / `AppException` / `AppErrorFactory` value model (kernel `…Be.Abstractions`, namespace kept); `IExceptionMapper`, mapping rules and `IErrorNatureMapper` stay in core | shipped |
 | `WoW.Two.Sdk.Beta.Be.Foundation.Results` | `Result`, `Result<T>`, `Result<TSuccess, TFailure>` + `Bind` / `Tap` / `Ensure` / `Combine` / `Attempt` (kernel `…Be.Abstractions`, namespace kept) | shipped |
 | `WoW.Two.Sdk.Beta.Be.Foundation.Configuration.ConfigCheck` | `app config check` — `ConfigCheckCommand` (invalid values from the boot's own validation, unknown keys under `AddSettingsRoot` roots and bound sections, `IStrandingCheck` counts via `AddStrandingCheck`); one `config-result` line, exits `0`/`1`/`2`; `ValidateSetting` (`Foundation.Options`) names a rule's setting and code | implemented (unreleased) |
-| `WoW.Two.Sdk.Beta.Be.Validation` | `AddFluentValidatorsFromAssemblies` (FluentValidation assembly scan) | shipped |
+| [Foundation validation](#foundation-validation) | SDK validator contract, FluentValidation adapter and assembly registration | shipped in `WoW2.Sdk.Beta.Be` |
 | `WoW.Two.Sdk.Beta.Be.Serialization` | `JsonOptionsPresets` (camelCase + NodaTime + lenient input) | shipped |
 | `WoW.Two.Sdk.Beta.Be.Guards` | `IdentifierGuardExtensions` (`NotSlug`, `NotUlid`) on top of Ardalis.GuardClauses | shipped |
 | `WoW.Two.Sdk.Beta.Be.ValueObjects` | Re-exports Vogen + StronglyTypedId source generators | shipped |
@@ -99,7 +106,7 @@ publication was recorded in the adoption track. Consumer upgrades are separate.
 
 ### Observability
 
-| Package | Niche | Status |
+| Capability | Purpose | Status |
 |---|---|---|
 | `WoW.Two.Sdk.Beta.Be.Observability` | Meta — wires logging + tracing + metrics + health | planned |
 | `WoW.Two.Sdk.Beta.Be.Observability.Logging` | `StartupFailureReportingService` + `UseSerilogConventional` — durable pre-host failures, then Serilog → `ILogger<T>` | shipped |
@@ -113,7 +120,7 @@ publication was recorded in the adoption track. Consumer upgrades are separate.
 
 ### Web
 
-| Package | Niche | Status |
+| Capability | Purpose | Status |
 |---|---|---|
 | `WoW.Two.Sdk.Beta.Be.Web` | Meta — wires hosting + openapi + problem details + secure-headers + cors + ratelimit + outputcache | planned |
 | `WoW.Two.Sdk.Beta.Be.Web.Hosting` | `AddProxyAwareHosting` / `UseProxyAwareHosting` — forwarded headers + host filtering (`AllowedHosts`) + bounded request limits + request decompression | shipped |
@@ -137,7 +144,7 @@ publication was recorded in the adoption track. Consumer upgrades are separate.
 
 ## P2 — Request pipeline + auth
 
-| Package | Niche | Status |
+| Capability | Purpose | Status |
 |---|---|---|
 | `WoW.Two.Sdk.Beta.Be.Mediator` | `IMediator` + `IRequest<T>` + `IPipelineBehavior<,>` — MediatR-API-compatible facade (no MediatR dep, MIT) | shipped |
 | `WoW.Two.Sdk.Beta.Be.Mediator.Validation` | `AddMediatorValidationBehavior()` — FluentValidation pipeline behavior | shipped |
@@ -151,7 +158,7 @@ publication was recorded in the adoption track. Consumer upgrades are separate.
 
 ### Data
 
-| Package | Niche | Status |
+| Capability | Purpose | Status |
 |---|---|---|
 | `WoW.Two.Sdk.Beta.Be.Data` | Meta — wires Abstractions + EF Core + Audit + SoftDelete + NamingConventions + Json + Ef Migrations runner | scaffold |
 | `WoW.Two.Sdk.Beta.Be.Data.Abstractions` | Entity contracts — `IEntity`, `IKeyedEntity<TId>`, `IHasTableName` (static-abstract `TableName`), `I{Created,Updated,Deleted}{Time,Actor}Auditable` traits (the actor ones as `…<TActorId>` + a `Guid` plain form), `IHasTenant<TTenantId>`, `IRowVersioned`, `IHasXmin`, `IVersioned`; repository contracts `IReadRepository<TEntity,TId>` + `IRepository<TEntity,TId>` (Create/Update/Delete/Get verbs). Zero deps. | scaffold |
@@ -182,7 +189,7 @@ publication was recorded in the adoption track. Consumer upgrades are separate.
 
 ### Caching
 
-| Package | Niche | Status |
+| Capability | Purpose | Status |
 |---|---|---|
 | `WoW.Two.Sdk.Beta.Be.Caching` | Meta — HybridCache defaults | planned |
 | `WoW.Two.Sdk.Beta.Be.Caching.Hybrid` | `AddHybridCaching`, `ICacheRepository`, cache key builder and HybridCache adapter | shipped (mono-lib; distributed invalidation remains) |
@@ -195,7 +202,7 @@ publication was recorded in the adoption track. Consumer upgrades are separate.
 
 ### Http / outbound
 
-| Package | Niche | Status |
+| Capability | Purpose | Status |
 |---|---|---|
 | `WoW.Two.Sdk.Beta.Be.Http` | Meta — Refit + resilience defaults | planned |
 | `WoW.Two.Sdk.Beta.Be.Http.Refit` | `AddRefitApiClient<TApi>(baseAddr, …)` — Refit client + SDK JSON + resilience baked in; `CreateDefaultRefitSettings()` | scaffold |
@@ -210,7 +217,7 @@ publication was recorded in the adoption track. Consumer upgrades are separate.
 
 ## P4 — Distributed essentials
 
-| Package | Niche | Status |
+| Capability | Purpose | Status |
 |---|---|---|
 | `WoW.Two.Sdk.Beta.Be.Messaging` | Meta — DotNetCore.CAP outbox defaults | planned |
 | `WoW.Two.Sdk.Beta.Be.Messaging.Cap` | DotNetCore.CAP wrapping | planned |
@@ -267,7 +274,7 @@ publication was recorded in the adoption track. Consumer upgrades are separate.
 
 ## P5 — SaaS-shaped
 
-| Package | Niche | Status |
+| Capability | Purpose | Status |
 |---|---|---|
 | `WoW.Two.Sdk.Beta.Be.Tenancy` | Meta — Finbuckle defaults | planned |
 | `WoW.Two.Sdk.Beta.Be.Tenancy.Finbuckle` | Finbuckle.MultiTenant wrapping | planned |

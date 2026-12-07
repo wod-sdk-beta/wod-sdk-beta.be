@@ -2,15 +2,15 @@
 
 > Beta-forever .NET 11 be sdk — wraps the .NET ecosystem behind opinionated, descriptively-named registration extensions (`AddJwtBearerAuthentication`, `AddOpenTelemetryTracing`, `AddPerIpSlidingWindowRateLimit`, …) so a `Program.cs` becomes 1–2 liners per concern instead of 100.
 
-## Status
+## Capability status
 
 | Phase | Bundle | Status |
 |---|---|---|
-| P0 | Testing scaffold (parallel track) | ✅ 12 packages shipped |
-| P1 — foundation | `time`, `errors`, `results`, `validation`, `serialization`, `guards`, `value-objects` | ✅ 7 packages shipped |
-| P1 — observability | `logging`, `tracing`, `metrics`, `healthchecks`, `otlp`, `prometheus`, `azure-monitor`, `datadog` | ✅ 8 packages shipped |
-| P1 — web | `hosting`, `openapi`, `problemdetails`, `ratelimit`, `outputcache`, `secureheaders`, `cors`, `compression`, `versioning` | ✅ 9 packages shipped |
-| P2 — mediator | `mediator`, `mediator.{validation, logging, authorization, idempotency}` | ✅ 5 packages shipped |
+| P0 | Testing scaffold (parallel track) | ✅ Shipped in the testing packages |
+| P1 — foundation | `time`, `errors`, `results`, [validation](./engineering/architecture/package-registry.md#foundation-validation), `serialization`, `guards`, `value-objects` | ✅ Shipped |
+| P1 — observability | `logging`, `tracing`, `metrics`, `healthchecks`, `otlp`, `prometheus`, `azure-monitor`, `datadog` | ✅ Shipped |
+| P1 — web | `hosting`, `openapi`, `problemdetails`, `ratelimit`, `outputcache`, `secureheaders`, `cors`, `compression`, `versioning` | ✅ Shipped |
+| P2 — mediator | `mediator`, `mediator.{validation, logging, authorization, idempotency}` | ✅ Shipped |
 | P2 — identity | `identity.{jwt, cookies, oidc}`, `oauth.{16 providers}`, `mfa.{totp, webauthn}`, `password-hashing.argon2`, `otp` + `otp.telegram`, `jwt.issuance` | ✅ shipped |
 | P3 | persistence + outbound | 🚧 `data` ✅ · `http` ✅ · `caching` deferred |
 | P4 | distributed essentials | 🚧 `comms/email` ✅ · `jobs/hangfire(+postgres)` ✅ · messaging + webhooks planned |
@@ -25,11 +25,10 @@ libraries. Area-by-area status and package IDs:
 
 OAuth sign-in providers (16): Google, Microsoft, GitHub, Apple, Facebook, LinkedIn, Discord, Slack, GitLab, Amazon, Twitch, Spotify, Yandex, Reddit, Notion, VK. Passwordless: `AddOtpService` + `AddTelegramOtpDelivery` + `AddJwtTokenIssuance`.
 
-## Active design work
+## Validation
 
-In-progress patterns being designed/built — read these to know what's underway:
-
-- [`engineering/architecture/analysis/validation-and-result-pattern.md`](./engineering/architecture/analysis/validation-and-result-pattern.md) — validation result model (Stage 1, building now) + the deferred generic `Result`/`Error` pattern.
+- [Foundation validation guide](./engineering/codebase/wow-two-sdk-beta-be/src/Foundation/Validation/validation.md) covers rule declaration, registration and field errors.
+- [Validation and result design notes](./engineering/architecture/analysis/validation-and-result-pattern.md) record the design history.
 
 ## Quick start
 
