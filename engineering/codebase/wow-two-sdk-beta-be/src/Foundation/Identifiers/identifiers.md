@@ -1,5 +1,8 @@
 # Identifiers
 
+`IHasId<TId>` supplies a typed identifier. `IHasKey` supplies a string key. An accepting operation chooses its
+own key syntax and can use the snake_case and kebab-case patterns in `KeyConstants`.
+
 `IIdGenerator` produces random text identifiers; `CryptographicIdGenerator` uses unbiased cryptographic selection.
 Register `services.AddSingleton<IIdGenerator, CryptographicIdGenerator>()`; choose the product's length at the call site.
 The default alphabet is `IdAlphabetConstants.Alphanumeric`; `HexLower` (4 bits a character) and `Base64Url` (6 bits)

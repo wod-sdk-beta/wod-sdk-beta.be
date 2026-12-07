@@ -12,7 +12,7 @@ namespace WoW.Two.Sdk.Beta.Be.Testing.Architecture;
 /// </summary>
 /// <remarks>
 /// Finds entities by what they are — a non-abstract class, record or struct that implements <see cref="IEntity"/>
-/// directly or through <see cref="IKeyedEntity{TId}"/> and the other entity traits — never by folder.
+/// directly or through <see cref="IEntityWithId{TId}"/> and the other entity traits — never by folder.
 /// Adopt it with one small subclass that names the assemblies:
 /// <code>
 /// public sealed class EntityNamingTests : EntityNamingTestBase

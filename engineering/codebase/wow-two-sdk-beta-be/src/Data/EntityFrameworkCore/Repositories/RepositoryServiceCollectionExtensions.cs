@@ -56,7 +56,7 @@ public static class RepositoryServiceCollectionExtensions
         this IServiceCollection services,
         ServiceLifetime lifetime = ServiceLifetime.Scoped)
         where TRepository : EfRepository<TEntity, TId>
-        where TEntity : class, IKeyedEntity<TId>
+        where TEntity : class, IEntityWithId<TId>
         where TId : notnull, IEquatable<TId>
     {
         ArgumentNullException.ThrowIfNull(services);

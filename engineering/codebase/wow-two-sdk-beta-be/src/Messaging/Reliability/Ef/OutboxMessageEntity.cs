@@ -6,7 +6,7 @@ using WoW.Two.Sdk.Beta.Be.Messaging.Serialization.Serializers;
 namespace WoW.Two.Sdk.Beta.Be.Messaging.Reliability.Ef;
 
 /// <summary>Represents an outgoing event staged in the transactional outbox.</summary>
-public sealed class OutboxMessageEntity : IKeyedEntity<Guid>, IHasTableName
+public sealed class OutboxMessageEntity : IEntityWithId<Guid>, IHasTableName
 {
     /// <summary>The outbox table name.</summary>
     public static string TableName => "outbox_messages";

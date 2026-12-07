@@ -5,5 +5,5 @@ namespace WoW.Two.Sdk.Beta.Be.Data.Abstractions;
 /// <typeparam name="TEntity">The entity type.</typeparam>
 /// <typeparam name="TId">The primary-key type.</typeparam>
 public interface IRepository<TEntity, TId> : IReadRepository<TEntity, TId>, IWriteRepository<TEntity, TId>
-    where TEntity : class, IKeyedEntity<TId>
+    where TEntity : class, IEntityWithId<TId>
     where TId : notnull, IEquatable<TId>;

@@ -15,7 +15,7 @@ The package layers in three tiers:
 | Tier | Interfaces | Role |
 |---|---|---|
 | **1. Marker** | `IEntity` | Every persisted domain type. Empty marker. |
-| **2. PK contract** | `IKeyedEntity<TId>` | Adds `Id` of type `TId`. Constraint: `TId : notnull, IEquatable<TId>`. |
+| **2. Identity shape** | `IEntityWithId<TId>`, `IEntityWithCompositeKey`, `IEntityWithoutKey` | Single-column key, composite key, or keyless read shape. |
 | **3. Traits** | `ICreatedTimeAuditable`, `ICreatedActorAuditable<TActorId>`, `IUpdatedTimeAuditable`, `IUpdatedActorAuditable<TActorId>`, `IDeletedTimeAuditable`, `IDeletedActorAuditable<TActorId>`, `IHasTenant<TTenantId>`, `IRowVersioned`, `IHasXmin`, `IVersioned` | Opt-in capabilities. All derive from `IEntity`. |
 
 ## Full reference
@@ -23,7 +23,9 @@ The package layers in three tiers:
 | Interface | Members | Wired by |
 |---|---|---|
 | `IEntity` | (marker) | Base for all persisted types |
-| `IKeyedEntity<TId>` | `Id` | EF Core via `HasKey`; repositories; specifications |
+| `IEntityWithId<TId>` | Inherits `Id` from `IHasId<TId>` | EF Core via `HasKey`, repositories and specifications |
+| `IEntityWithCompositeKey` | (marker) | A provider maps a key spanning multiple columns |
+| `IEntityWithoutKey` | (marker) | A provider maps a keyless view or query |
 | `ICreatedTimeAuditable` | `CreatedAt` (stamped once on insert, never changed) | `…Data.EntityFrameworkCore.Audit` |
 | `ICreatedActorAuditable<TActorId>` · `ICreatedActorAuditable` | `CreatedBy` | `…Data.EntityFrameworkCore.Audit` |
 | `IUpdatedTimeAuditable` | `UpdatedAt` (stamped on every update) | `…Data.EntityFrameworkCore.Audit` |
@@ -40,7 +42,7 @@ The package layers in three tiers:
 ### Minimal entity
 
 ```csharp
-public sealed record Channel : IKeyedEntity<Guid>
+public sealed record Channel : IEntityWithId<Guid>
 {
     public required Guid Id { get; init; }
     public required string Slug { get; init; }
@@ -51,7 +53,7 @@ public sealed record Channel : IKeyedEntity<Guid>
 ### Auditable + soft-deletable
 
 ```csharp
-public sealed record Channel : IKeyedEntity<Guid>, ICreatedTimeAuditable, IUpdatedTimeAuditable, IDeletedTimeAuditable
+public sealed record Channel : IEntityWithId<Guid>, ICreatedTimeAuditable, IUpdatedTimeAuditable, IDeletedTimeAuditable
 {
     public required Guid Id { get; init; }
     public required string Slug { get; init; }
@@ -67,7 +69,7 @@ public sealed record Channel : IKeyedEntity<Guid>, ICreatedTimeAuditable, IUpdat
 ### Append-only entity (creation traits only)
 
 ```csharp
-public sealed record AuditLogEntry : IKeyedEntity<Guid>, ICreatedTimeAuditable, ICreatedActorAuditable
+public sealed record AuditLogEntry : IEntityWithId<Guid>, ICreatedTimeAuditable, ICreatedActorAuditable
 {
     public required Guid Id { get; init; }
     public required string Action { get; init; }
@@ -82,7 +84,7 @@ public sealed record AuditLogEntry : IKeyedEntity<Guid>, ICreatedTimeAuditable, 
 
 ```csharp
 public sealed record Order :
-    IKeyedEntity<Guid>,
+    IEntityWithId<Guid>,
     ICreatedTimeAuditable, ICreatedActorAuditable, IUpdatedTimeAuditable, IUpdatedActorAuditable,
     IDeletedTimeAuditable, IDeletedActorAuditable,
     IHasTenant<Guid>, IHasXmin
@@ -109,7 +111,7 @@ public sealed record Order :
 [ValueObject<Guid>]
 public readonly partial struct OrderId;
 
-public sealed record Order : IKeyedEntity<OrderId>, ICreatedTimeAuditable, IUpdatedTimeAuditable
+public sealed record Order : IEntityWithId<OrderId>, ICreatedTimeAuditable, IUpdatedTimeAuditable
 {
     public required OrderId Id { get; init; }
     // …
@@ -118,7 +120,7 @@ public sealed record Order : IKeyedEntity<OrderId>, ICreatedTimeAuditable, IUpda
 
 ## Design notes
 
-- **`IEntity` is marker-only** — no `Id` member. Use `IKeyedEntity<TId>` for entities; reserve raw `IEntity` for projections / views that genuinely lack a single PK.
+- **`IEntity` is marker-only** — no `Id` member. Use `IEntityWithId<TId>` for entities; reserve raw `IEntity` for projections / views that genuinely lack a single PK.
 - **`TId : notnull, IEquatable<TId>`** — Guid, int, long, string, Vogen IDs all satisfy. Enables boxing-free PK equality.
 - **No `TableName` on `IEntity`** — storage names belong in `IEntityTypeConfiguration<T>` (EF Core) or `[Table]` attribute (Dapper).
 - **All traits derive from `IEntity`** — the marker propagates transitively; consumers rarely write `: IEntity` directly.

@@ -1,17 +1,18 @@
 using WoW.Two.Sdk.Beta.Be.Data.Abstractions;
+using WoW.Two.Sdk.Beta.Be.Foundation.Identifiers;
 
 namespace WoW.Two.Sdk.Beta.Be.Testing.Data.Repositories;
 
 /// <summary>Keeps entities in a list behind the SDK repository contract, for tests that need no database.</summary>
 /// <remarks>
-///   - entities are matched by <see cref="IKeyedEntity{TId}.Id"/>, never by reference
+///   - entities are matched by <see cref="IHasId{TId}.Id"/>, never by reference
 ///   - <see cref="UpdateAsync"/> replaces the stored row with the same id and is a no-op when none is stored
 ///   - not thread-safe; seed and read <see cref="Rows"/> directly to arrange and assert
 /// </remarks>
 /// <typeparam name="TEntity">The stored entity.</typeparam>
 /// <typeparam name="TId">The primary-key type.</typeparam>
 public class InMemoryRepository<TEntity, TId> : IRepository<TEntity, TId>
-    where TEntity : class, IKeyedEntity<TId>
+    where TEntity : class, IEntityWithId<TId>
     where TId : notnull, IEquatable<TId>
 {
     /// <summary>Gets the stored entities, in insertion order.</summary>

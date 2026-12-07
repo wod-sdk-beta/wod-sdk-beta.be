@@ -16,7 +16,7 @@ public static class DapperRepositoryServiceCollectionExtensions
     public static IServiceCollection AddDapperRepository<TEntity, TId>(
         this IServiceCollection services,
         ServiceLifetime lifetime = ServiceLifetime.Scoped)
-        where TEntity : class, IKeyedEntity<TId>, IHasTableName
+        where TEntity : class, IEntityWithId<TId>, IHasTableName
         where TId : notnull, IEquatable<TId>
     {
         ArgumentNullException.ThrowIfNull(services);
@@ -34,7 +34,7 @@ public static class DapperRepositoryServiceCollectionExtensions
     public static IServiceCollection AddDapperReadRepository<TEntity, TId>(
         this IServiceCollection services,
         ServiceLifetime lifetime = ServiceLifetime.Scoped)
-        where TEntity : class, IKeyedEntity<TId>, IHasTableName
+        where TEntity : class, IEntityWithId<TId>, IHasTableName
         where TId : notnull, IEquatable<TId>
     {
         ArgumentNullException.ThrowIfNull(services);
@@ -53,7 +53,7 @@ public static class DapperRepositoryServiceCollectionExtensions
         this IServiceCollection services,
         ServiceLifetime lifetime = ServiceLifetime.Scoped)
         where TRepository : DapperRepository<TEntity, TId>
-        where TEntity : class, IKeyedEntity<TId>, IHasTableName
+        where TEntity : class, IEntityWithId<TId>, IHasTableName
         where TId : notnull, IEquatable<TId>
     {
         ArgumentNullException.ThrowIfNull(services);

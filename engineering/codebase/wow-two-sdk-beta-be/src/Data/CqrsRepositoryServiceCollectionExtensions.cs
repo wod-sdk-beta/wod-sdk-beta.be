@@ -25,7 +25,7 @@ public static class CqrsRepositoryServiceCollectionExtensions
     public static IServiceCollection AddCqrsRepository<TEntity, TId, TContext>(
         this IServiceCollection services,
         ServiceLifetime lifetime = ServiceLifetime.Scoped)
-        where TEntity : class, IKeyedEntity<TId>, IHasTableName
+        where TEntity : class, IEntityWithId<TId>, IHasTableName
         where TId : notnull, IEquatable<TId>
         where TContext : DbContext
     {

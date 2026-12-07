@@ -5,7 +5,7 @@ namespace WoW.Two.Sdk.Beta.Be.Data.Abstractions;
 /// <typeparam name="TEntity">The entity type.</typeparam>
 /// <typeparam name="TId">The primary-key type.</typeparam>
 public interface IWriteRepository<TEntity, in TId>
-    where TEntity : class, IKeyedEntity<TId>
+    where TEntity : class, IEntityWithId<TId>
     where TId : notnull, IEquatable<TId>
 {
     /// <summary>Persists a new <paramref name="entity"/> and returns it (with any store-generated values populated).</summary>

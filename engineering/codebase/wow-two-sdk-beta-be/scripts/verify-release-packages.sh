@@ -70,6 +70,7 @@ require_family_dependency() {
 
 require_family_dependency "WoW2.Sdk.Beta.Be" "WoW2.Sdk.Beta.Be.Abstractions"
 require_family_dependency "WoW2.Sdk.Beta.Be" "WoW2.Sdk.Beta.Be.Data.Abstractions"
+require_family_dependency "WoW2.Sdk.Beta.Be.Data.Abstractions" "WoW2.Sdk.Beta.Be.Abstractions"
 require_family_dependency "WoW2.Sdk.Beta.Be.Testing.Data" "WoW2.Sdk.Beta.Be.Testing"
 require_family_dependency "WoW2.Sdk.Beta.Be.Testing.Data" "WoW2.Sdk.Beta.Be"
 require_family_dependency "WoW2.Sdk.Beta.Be.Testing.Integrations" "WoW2.Sdk.Beta.Be"

@@ -3,7 +3,7 @@ using WoW.Two.Sdk.Beta.Be.Data.Abstractions;
 namespace WoW.Two.Sdk.Beta.Be.Data.Tests.Harness;
 
 /// <summary>A widget guarded by the portable <see cref="IVersioned"/> counter.</summary>
-public sealed class VersionedWidget : IKeyedEntity<Guid>, IHasTableName, IVersioned
+public sealed class VersionedWidget : IEntityWithId<Guid>, IHasTableName, IVersioned
 {
     public static string TableName => "versioned_widgets";
 

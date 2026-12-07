@@ -1,12 +1,13 @@
 using System.Text.RegularExpressions;
 using Ardalis.GuardClauses;
+using WoW.Two.Sdk.Beta.Be.Foundation.Identifiers;
 
 namespace WoW.Two.Sdk.Beta.Be.Foundation.Guards;
 
 /// <summary>Provides custom guard extensions on top of <see cref="IGuardClause"/>.</summary>
 public static partial class IdentifierGuardExtensions
 {
-    [GeneratedRegex(@"^[a-z0-9]+(-[a-z0-9]+)*$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(KeyConstants.KebabCasePattern, RegexOptions.CultureInvariant)]
     private static partial Regex SlugRegex();
 
     [GeneratedRegex(@"^[0-9A-HJKMNP-TV-Z]{26}$", RegexOptions.CultureInvariant)]

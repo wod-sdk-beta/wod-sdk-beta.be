@@ -21,7 +21,7 @@ public sealed class OrderSpec : IEntitySpecConfiguration<Order>
 builder.Services.AddEntitySpecs(typeof(OrderSpec).Assembly);                // or AddEntitySpecs(r => r.Add<Order>(b => …))
 ```
 
-- Marker interfaces fill unset parts: `IHasTableName` → table, `IKeyedEntity` → key `Id`, `IVersioned` → `Counter`,
+- Marker interfaces fill unset parts: `IHasTableName` → table, `IEntityWithId` → key `Id`, `IVersioned` → `Counter`,
   `IHasXmin` → `Xmin`, `IRowVersioned` → `RowVersion`, `IDeletedTimeAuditable` → soft delete, `IHasTenant` → tenant.
 - Concurrency kinds: `Counter` (incremented on save), `Stamp` (replaced with a fresh GUID on save), `RowVersion`
   (SQL Server), `Xmin` (PostgreSQL).

@@ -7,7 +7,7 @@ namespace WoW.Two.Sdk.Beta.Be.Data.Tests.Tests;
 
 public sealed class EfRepositoryTrackedWriteTests
 {
-    private sealed record TrackedEntity : IKeyedEntity<Guid>, IVersioned
+    private sealed record TrackedEntity : IEntityWithId<Guid>, IVersioned
     {
         public required Guid Id { get; init; }
         public required string Name { get; set; }

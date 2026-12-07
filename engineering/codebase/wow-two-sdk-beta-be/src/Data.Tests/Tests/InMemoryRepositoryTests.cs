@@ -35,5 +35,5 @@ public sealed class InMemoryRepositoryTests
         repository.Rows.Should().BeEmpty();
     }
 
-    private sealed record Note(int Id, string Text) : IKeyedEntity<int>;
+    private sealed record Note(int Id, string Text) : IEntityWithId<int>;
 }

@@ -4,7 +4,7 @@ namespace WoW.Two.Sdk.Beta.Be.Data.Abstractions;
 /// <typeparam name="TEntity">The entity type.</typeparam>
 /// <typeparam name="TId">The primary-key type.</typeparam>
 public interface IReadRepository<TEntity, in TId>
-    where TEntity : class, IKeyedEntity<TId>
+    where TEntity : class, IEntityWithId<TId>
     where TId : notnull, IEquatable<TId>
 {
     /// <summary>Gets the entity with the given <paramref name="id"/>, or <c>null</c> if none exists.</summary>

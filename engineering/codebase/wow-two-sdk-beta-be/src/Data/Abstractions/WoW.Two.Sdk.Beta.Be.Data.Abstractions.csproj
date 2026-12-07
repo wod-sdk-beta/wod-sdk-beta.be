@@ -8,13 +8,13 @@
     (WoW.Two.Sdk.Beta.Be.csproj) carries `<FrameworkReference Include="Microsoft.AspNetCore.App"/>`,
     so anything referencing it inherits ASP.NET. This project deliberately does NOT.
 
-    Holds: entity/repository interfaces (IEntity, IKeyedEntity, IRepository, IHasTableName, …) and the
+    Holds: entity/repository interfaces (IEntity, IEntityWithId, IRepository, IHasTableName, …) and the
     Dapper connection seam (IDbConnectionFactory, DataSourceConnectionFactory) moved out of Data/Dapper.
     The connection-factory types KEEP namespace WoW.Two.Sdk.Beta.Be.Data.Dapper so the migrator
     engine and existing consumers' `using` lines do not churn — only the assembly boundary moved.
 
-    Dependencies: BCL only (System.Data.Common is in-box) + Microsoft.Extensions.DependencyInjection.Abstractions
-    from the .NET shared runtime for the connection-factory DI helpers. NO FrameworkReference. Inherits Directory.Build.props + CPM.
+    Dependencies: BCL and the WoW2.Sdk.Beta.Be.Abstractions kernel for the shared identifier contract.
+    Inherits Directory.Build.props and central package management.
   -->
 
   <PropertyGroup>
@@ -26,8 +26,8 @@
     <DefaultItemExcludes>$(DefaultItemExcludes);**/obj/**;**/bin/**</DefaultItemExcludes>
   </PropertyGroup>
 
-  <!-- DI helpers for the connection seam — base abstractions only, NOT the ASP.NET shared framework. -->
   <ItemGroup>
+    <ProjectReference Include="..\..\Abstractions\WoW.Two.Sdk.Beta.Be.Abstractions.csproj" />
   </ItemGroup>
 
 </Project>

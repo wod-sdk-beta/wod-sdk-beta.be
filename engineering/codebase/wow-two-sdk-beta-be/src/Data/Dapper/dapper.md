@@ -25,7 +25,7 @@ See [data sessions](../Sessions/sessions.spec.md) for nesting and rollback recov
 ## Generated CRUD
 
 `AddDapperRepository<TEntity, TId>()` registers single-table operations for entities implementing
-`IKeyedEntity<TId>` and `IHasTableName`. Ambient tenants scope generated CRUD; no ambient tenant
+`IEntityWithId<TId>` and `IHasTableName`. Ambient tenants scope generated CRUD; no ambient tenant
 means an explicit unscoped system/admin operation.
 
 All generated reads exclude rows whose `IDeletedTimeAuditable.DeletedAt` is set (`deleted_at IS NULL`). A specialized administrative repository

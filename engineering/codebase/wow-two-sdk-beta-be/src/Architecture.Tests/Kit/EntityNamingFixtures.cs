@@ -16,11 +16,11 @@ public static class EntityNamingFixtures
     /// <summary>Implements <see cref="IEntity"/> directly.</summary>
     public sealed class OrderRow : IEntity;
 
-    /// <summary>A record that reaches <see cref="IEntity"/> through <see cref="IKeyedEntity{TId}"/>.</summary>
-    public sealed record CustomerRecord(Guid Id) : IKeyedEntity<Guid>;
+    /// <summary>A record that reaches <see cref="IEntity"/> through <see cref="IEntityWithId{TId}"/>.</summary>
+    public sealed record CustomerRecord(Guid Id) : IEntityWithId<Guid>;
 
-    /// <summary>Reaches <see cref="IEntity"/> through <see cref="IKeylessEntity"/>.</summary>
-    public sealed class ShipmentRow : IKeylessEntity;
+    /// <summary>Reaches <see cref="IEntity"/> through <see cref="IEntityWithoutKey"/>.</summary>
+    public sealed class ShipmentRow : IEntityWithoutKey;
 
     /// <summary>A generic type: reported by its full name, arity suffix included.</summary>
     public sealed class PagedRow<T> : IEntity;

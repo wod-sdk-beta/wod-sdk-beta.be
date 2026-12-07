@@ -6,7 +6,7 @@ using WoW.Two.Sdk.Beta.Be.Messaging.Reliability.Ef;
 namespace WoW.Two.Sdk.Beta.Be.Data.Tests.Harness;
 
 /// <summary>A soft-deletable widget — carries the SDK's contract-driven query filter and soft-delete rewrite.</summary>
-public sealed class SoftWidget : IKeyedEntity<Guid>, IDeletedTimeAuditable, IDeletedActorAuditable, IHasTableName
+public sealed class SoftWidget : IEntityWithId<Guid>, IDeletedTimeAuditable, IDeletedActorAuditable, IHasTableName
 {
     /// <summary>The table this entity maps to.</summary>
     public static string TableName => "soft_widgets";

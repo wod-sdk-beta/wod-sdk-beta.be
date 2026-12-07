@@ -27,7 +27,7 @@ Task          DeleteAsync(TEntity e, ct);
 Task<bool>    DeleteByIdAsync(TId id, ct);          // false if no such row
 ```
 
-Entities must implement `IKeyedEntity<TId>`. Reads honor global query filters (e.g. the SDK soft-delete filter). Each write persists immediately (`SaveChangesAsync`).
+Entities must implement `IEntityWithId<TId>`. Reads honor global query filters (e.g. the SDK soft-delete filter). Each write persists immediately (`SaveChangesAsync`).
 
 ## Tracked writes
 

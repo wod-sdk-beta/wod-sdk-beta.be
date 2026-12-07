@@ -63,7 +63,7 @@ public sealed class DapperTenantScopeTests
         }
     }
 
-    private sealed record TenantEntity : IKeyedEntity<long>, IHasTableName, IHasTenant<string>
+    private sealed record TenantEntity : IEntityWithId<long>, IHasTableName, IHasTenant<string>
     {
         public static string TableName => "tenant_entities";
 

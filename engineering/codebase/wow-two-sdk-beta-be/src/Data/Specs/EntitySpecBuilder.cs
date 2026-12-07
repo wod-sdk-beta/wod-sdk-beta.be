@@ -6,7 +6,7 @@ namespace WoW.Two.Sdk.Beta.Be.Data.Specs;
 
 /// <summary>
 /// Builds the <see cref="EntitySpec"/> of <typeparamref name="TEntity"/> step by step, ending in <see cref="Build"/>.
-/// Marker interfaces fill what the builder leaves unset: <see cref="IHasTableName"/> → table, <c>IKeyedEntity</c> →
+/// Marker interfaces fill what the builder leaves unset: <see cref="IHasTableName"/> → table, <c>IEntityWithId</c> →
 /// key <c>Id</c>, <see cref="IVersioned"/> / <see cref="IHasXmin"/> / <see cref="IRowVersioned"/> → concurrency,
 /// <see cref="IDeletedTimeAuditable"/> → soft delete, <c>IHasTenant</c> → tenant.
 /// </summary>
@@ -105,7 +105,7 @@ public sealed class EntitySpecBuilder<TEntity>
             EntityType = type,
             Table = _table ?? type.GetProperty(nameof(IHasTableName.TableName), BindingFlags.Public | BindingFlags.Static)?.GetValue(null) as string,
             Schema = _schema,
-            Key = _key ?? (Implements(type, typeof(IKeyedEntity<>)) ? ["Id"] : []),
+            Key = _key ?? (Implements(type, typeof(IEntityWithId<>)) ? ["Id"] : []),
             Properties = _properties.ToDictionary(pair => pair.Key, pair => pair.Value.Spec, StringComparer.Ordinal),
             Indexes = [.. _indexes.Select(index => index.Spec)],
             Concurrency = _concurrency ?? ConventionalToken(type),

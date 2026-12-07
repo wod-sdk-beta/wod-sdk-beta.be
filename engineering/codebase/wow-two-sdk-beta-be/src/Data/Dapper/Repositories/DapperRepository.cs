@@ -25,10 +25,10 @@ namespace WoW.Two.Sdk.Beta.Be.Data.Dapper.Repositories;
 /// <typeparam name="TEntity">The entity type — must declare <see cref="IHasTableName"/>.</typeparam>
 /// <typeparam name="TId">The primary-key type.</typeparam>
 public class DapperRepository<TEntity, TId> : IRepository<TEntity, TId>
-    where TEntity : class, IKeyedEntity<TId>, IHasTableName
+    where TEntity : class, IEntityWithId<TId>, IHasTableName
     where TId : notnull, IEquatable<TId>
 {
-    private const string IdProperty = nameof(IKeyedEntity<TId>.Id);
+    private const string IdProperty = nameof(IEntityWithId<TId>.Id);
 
     /// <summary>The spec the marker interfaces imply, used when none is registered.</summary>
     private static readonly EntitySpec Conventional = new EntitySpecBuilder<TEntity>().Build();

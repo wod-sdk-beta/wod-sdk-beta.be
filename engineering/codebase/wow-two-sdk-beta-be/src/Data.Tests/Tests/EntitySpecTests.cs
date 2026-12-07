@@ -89,7 +89,7 @@ public sealed class EntitySpecTests
             .FindEntityType(typeof(Ledger))!.FindProperty(nameof(Ledger.Xmin))!.IsConcurrencyToken.Should().BeFalse();
     }
 
-    public sealed class Order : IKeyedEntity<Guid>, IDeletedTimeAuditable
+    public sealed class Order : IEntityWithId<Guid>, IDeletedTimeAuditable
     {
         public Guid Id { get; set; }
 
@@ -117,7 +117,7 @@ public sealed class EntitySpecTests
         }
     }
 
-    public sealed class Account : IKeyedEntity<Guid>, IHasTableName, IVersioned, IHasTenant<string>
+    public sealed class Account : IEntityWithId<Guid>, IHasTableName, IVersioned, IHasTenant<string>
     {
         public static string TableName => "accounts";
 
@@ -128,7 +128,7 @@ public sealed class EntitySpecTests
         public string TenantId { get; set; } = string.Empty;
     }
 
-    public sealed class Ledger : IKeyedEntity<Guid>, IHasXmin
+    public sealed class Ledger : IEntityWithId<Guid>, IHasXmin
     {
         public Guid Id { get; set; }
 

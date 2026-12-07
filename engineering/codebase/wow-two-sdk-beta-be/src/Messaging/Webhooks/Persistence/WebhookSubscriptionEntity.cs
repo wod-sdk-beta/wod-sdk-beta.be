@@ -3,7 +3,7 @@ using WoW.Two.Sdk.Beta.Be.Data.Abstractions;
 namespace WoW.Two.Sdk.Beta.Be.Messaging.Webhooks.Persistence;
 
 /// <summary>One stored webhook subscription; the secret is kept protected unless protection is turned off.</summary>
-public class WebhookSubscriptionEntity : IKeyedEntity<string>
+public class WebhookSubscriptionEntity : IEntityWithId<string>
 {
     /// <summary>The subscription id.</summary>
     public string Id { get; set; } = string.Empty;

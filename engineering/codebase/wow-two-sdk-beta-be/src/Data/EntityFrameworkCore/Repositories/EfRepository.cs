@@ -8,7 +8,7 @@ namespace WoW.Two.Sdk.Beta.Be.Data.EntityFrameworkCore.Repositories;
 /// <typeparam name="TEntity">The entity type.</typeparam>
 /// <typeparam name="TId">The primary-key type.</typeparam>
 public class EfRepository<TEntity, TId> : IRepository<TEntity, TId>
-    where TEntity : class, IKeyedEntity<TId>
+    where TEntity : class, IEntityWithId<TId>
     where TId : notnull, IEquatable<TId>
 {
     /// <summary>The underlying context.</summary>

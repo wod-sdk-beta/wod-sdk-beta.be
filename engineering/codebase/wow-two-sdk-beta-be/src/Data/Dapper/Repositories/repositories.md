@@ -7,10 +7,10 @@ Contracts: `IRepository<TEntity, TId>` / `IReadRepository<TEntity, TId>` (same a
 
 ## Requirements
 
-The entity must declare **both** `IKeyedEntity<TId>` and `IHasTableName`:
+The entity must declare **both** `IEntityWithId<TId>` and `IHasTableName`:
 
 ```csharp
-public sealed class Product : IKeyedEntity<Guid>, IHasTableName
+public sealed class Product : IEntityWithId<Guid>, IHasTableName
 {
     public static string TableName => "products";
     public Guid Id { get; set; }

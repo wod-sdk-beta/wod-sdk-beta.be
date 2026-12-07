@@ -6,7 +6,7 @@ Part of the `WoW.Two.Sdk.Beta.Be.Testing` package. Every backend repo carries an
 
 ## `EntityNamingTestBase`
 
-Fails when an entity type does not end with `Entity` (entity convention § Type name). It finds entities by what they are — every non-abstract class, record or struct implementing `IEntity`, directly or through `IKeyedEntity<TId>` and the other entity traits — never by folder.
+Fails when an entity type does not end with `Entity` (entity convention § Type name). It finds entities by what they are — every non-abstract class, record or struct implementing `IEntity`, directly or through `IEntityWithId<TId>` and the other entity traits — never by folder.
 
 ```csharp
 using System.Reflection;

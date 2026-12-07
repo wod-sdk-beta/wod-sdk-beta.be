@@ -63,7 +63,7 @@ public sealed class TenantWriteScopeTests
         }
     }
 
-    private sealed record TenantEntity : IKeyedEntity<Guid>, IHasTenant<string>
+    private sealed record TenantEntity : IEntityWithId<Guid>, IHasTenant<string>
     {
         public required Guid Id { get; init; }
         public required string TenantId { get; set; }

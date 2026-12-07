@@ -89,7 +89,7 @@ public sealed class DapperSpecTests(DataTestDb testDb)
         await command.ExecuteNonQueryAsync();
     }
 
-    public sealed class CatalogItem : IKeyedEntity<Guid>, IHasTableName
+    public sealed class CatalogItem : IEntityWithId<Guid>, IHasTableName
     {
         public static string TableName => "catalog_items";
 
