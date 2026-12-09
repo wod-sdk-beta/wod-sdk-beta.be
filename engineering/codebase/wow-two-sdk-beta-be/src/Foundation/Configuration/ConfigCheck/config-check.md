@@ -37,7 +37,8 @@ after `Build()` and before `Configure`.
 
 - One run collects every finding; the setting is named, never its value.
 - A module section (`AddModuleOptions`) is walked only under a declared root; `Logging`, `AllowedHosts` and any section
-  outside the roots and the bound sections are never walked.
+  outside the roots and the bound sections are never walked. `AddModuleOptions<TOptions, TSettings>` records `TSettings`,
+  so its section is walked against the raw settings shape, never the built options.
 - A `ValidateSetting` failure reads `[{code}] {setting}: {message}` in the boot's own exception too.
 
 ## Exits

@@ -112,12 +112,137 @@ public sealed class OutboundHttpSafetyTests
         Assert.NotNull(sockets.ConnectCallback);
     }
 
+    [Theory]
+    [InlineData("http://example.com/")]
+    [InlineData("https://other.invalid/")]
+    [InlineData("https://user:secret@example.com/")]
+    public async Task ProviderPolicyRejectsBeforeSending(string address)
+    {
+        await using var provider = BuildFromProvider(
+            (services, options) => options.AllowedHosts.Add(services.GetRequiredService<FetchPolicy>().Host));
+        using var client = provider.GetRequiredService<IHttpClientFactory>().CreateClient("safe");
+        await Assert.ThrowsAsync<OutboundAddressBlockedException>(() => client.GetAsync(address));
+    }
+
+    [Fact]
+    public async Task ProviderPolicyDefaultTransportRejectsLoopback()
+    {
+        await using var provider = BuildFromProvider((_, _) => { });
+        using var client = provider.GetRequiredService<IHttpClientFactory>().CreateClient("safe");
+        HttpRequestException error = await Assert.ThrowsAnyAsync<HttpRequestException>(
+            () => client.GetAsync("https://127.0.0.1:9/"));
+        Assert.True(error is OutboundAddressBlockedException || error.InnerException is OutboundAddressBlockedException);
+    }
+
+    [Fact]
+    public async Task ProviderPolicyReturnsRedirectWithoutContactingItsDestination()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        Task server = RespondAsync(listener, timeout.Token);
+        await using var provider = BuildFromProvider(
+            (services, options) =>
+            {
+                var policy = services.GetRequiredService<FetchPolicy>();
+                options.RequireHttps = policy.RequireHttps;
+                options.AllowPrivateNetworkTargets = policy.AllowPrivateNetworkTargets;
+                options.AllowedHosts.Add(policy.Host);
+            },
+            new FetchPolicy("127.0.0.1", RequireHttps: false, AllowPrivateNetworkTargets: true));
+        using var client = provider.GetRequiredService<IHttpClientFactory>().CreateClient("safe");
+        using HttpResponseMessage response = await client.GetAsync(
+            new Uri($"http://127.0.0.1:{port}/"),
+            timeout.Token);
+
+        Assert.Equal(HttpStatusCode.TemporaryRedirect, response.StatusCode);
+        await server;
+    }
+
+    [Fact]
+    public async Task ProviderPolicyCannotLetHttp3BypassTheConnectionGuard()
+    {
+        await using var provider = BuildFromProvider((_, _) => { });
+        using var client = provider.GetRequiredService<IHttpClientFactory>().CreateClient("safe");
+        using var request = new HttpRequestMessage(HttpMethod.Get, "https://example.com")
+        {
+            Version = HttpVersion.Version30,
+            VersionPolicy = HttpVersionPolicy.RequestVersionExact
+        };
+        await Assert.ThrowsAsync<InvalidOperationException>(() => client.SendAsync(request));
+    }
+
+    [Fact]
+    public async Task ProviderPolicyDisablesProxyAndCookieRouting()
+    {
+        await using var provider = BuildFromProvider((_, _) => { });
+        HttpMessageHandler handler = provider.GetRequiredService<IHttpMessageHandlerFactory>().CreateHandler("safe");
+        while (handler is DelegatingHandler delegating)
+        {
+            handler = delegating.InnerHandler!;
+        }
+        var sockets = Assert.IsType<SocketsHttpHandler>(handler);
+        Assert.False(sockets.UseProxy);
+        Assert.False(sockets.UseCookies);
+        Assert.NotNull(sockets.ConnectCallback);
+    }
+
+    [Fact]
+    public async Task ProviderPolicyIsSnapshotWhenTheHandlerIsCreated()
+    {
+        OutboundHttpOptions? filled = null;
+        await using var provider = BuildFromProvider((_, options) =>
+        {
+            filled = options;
+            options.AllowedHosts.Add("example.com");
+        });
+        using var client = provider.GetRequiredService<IHttpClientFactory>().CreateClient("safe");
+
+        Assert.NotNull(filled);
+        filled.AllowedHosts.Add("other.invalid");
+        filled.RequireHttps = false;
+
+        await Assert.ThrowsAsync<OutboundAddressBlockedException>(() => client.GetAsync("https://other.invalid/"));
+        await Assert.ThrowsAsync<OutboundAddressBlockedException>(() => client.GetAsync("http://example.com/"));
+    }
+
+    [Fact]
+    public async Task ProviderPolicyRejectsAnInvalidAllowedHostWhenTheHandlerIsCreated()
+    {
+        await using var provider = BuildFromProvider((_, options) => options.AllowedHosts.Add("not a host"));
+
+        var error = Assert.Throws<ArgumentException>(
+            () => provider.GetRequiredService<IHttpClientFactory>().CreateClient("safe"));
+        Assert.Equal("configure", error.ParamName);
+    }
+
+    [Fact]
+    public void ProviderPolicyRequiresADelegate()
+    {
+        var builder = new ServiceCollection().AddHttpClient("safe");
+        Assert.Throws<ArgumentNullException>(
+            () => builder.AddSafeOutboundHttp((Action<IServiceProvider, OutboundHttpOptions>)null!));
+    }
+
     private static ServiceProvider Build(Action<OutboundHttpOptions>? configure = null)
     {
         var services = new ServiceCollection();
         services.AddHttpClient("safe").AddSafeOutboundHttp(configure);
         return services.BuildServiceProvider();
     }
+
+    private static ServiceProvider BuildFromProvider(
+        Action<IServiceProvider, OutboundHttpOptions> configure, FetchPolicy? policy = null)
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton(policy ?? new FetchPolicy("example.com"));
+        services.AddHttpClient("safe").AddSafeOutboundHttp(configure);
+        return services.BuildServiceProvider();
+    }
+
+    /// <summary>The host's fetch policy, registered in DI and read when the handler is created.</summary>
+    private sealed record FetchPolicy(string Host, bool RequireHttps = true, bool AllowPrivateNetworkTargets = false);
 
     private static async Task RespondAsync(TcpListener listener, CancellationToken cancellationToken)
     {

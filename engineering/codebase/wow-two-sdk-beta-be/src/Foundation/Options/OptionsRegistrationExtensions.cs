@@ -102,6 +102,95 @@ public static class OptionsRegistrationExtensions
         return services;
     }
 
+    /// <summary>
+    /// Registers a module's <typeparamref name="TOptions"/> built from its raw <typeparamref name="TSettings"/>, in this order:
+    /// the settings bind from the host configuration section <paramref name="sectionPath"/>, every set settings member
+    /// overlays the same-named options member, then <paramref name="build"/> runs the module's code logic over the options and
+    /// the raw settings; the options' property initialisers are the defaults for whatever is still unset. The code build sees
+    /// the raw settings and has the final word; configuration wins over the defaults. Every build of the options runs the
+    /// whole order again, including the rebuild after a configuration reload. Safe to call once per caller: every call adds its
+    /// <paramref name="build"/> in call order, the first also binds the section and states the rules.
+    /// </summary>
+    /// <remarks>
+    ///   - the settings stay raw: a member the section leaves out stays null, so the code build can tell "unset" from a value
+    ///   - defaults need no step of their own: a default never beats a set value, so the initialisers equal "defaults for
+    ///     whatever neither the section nor the build set"
+    ///   - the overlay copies a member whose value is not null, unwrapping <c>Nullable&lt;T&gt;</c>; a collection or complex member is
+    ///     assigned whole, never merged; a non-nullable value-type member is always set, so declare an omittable one nullable
+    ///   - a settings member with no settable, assignable options member of the same name throws from the first call, naming
+    ///     every such member
+    ///   - consumers take <typeparamref name="TOptions"/> for the built record, or <typeparamref name="TSettings"/> when they need
+    ///     the original value; <see cref="IOptionsMonitor{TOptions}"/> reloads either with the section
+    ///   - each call's <paramref name="build"/> receives the settings freshly bound for that build
+    ///   - <c>config check</c> walks the section against <typeparamref name="TSettings"/>, the raw shape
+    /// </remarks>
+    /// <typeparam name="TOptions">The module's options record, built from the settings and code.</typeparam>
+    /// <typeparam name="TSettings">The module's settings record, as the section gives it.</typeparam>
+    /// <param name="services">The service collection to configure.</param>
+    /// <param name="sectionPath">The host configuration section, such as <c>Validation</c> or <c>Identity:TwoFactor</c>.</param>
+    /// <param name="build">Recalculates and derives options values from the raw settings; null skips the step.</param>
+    /// <param name="validate">States the rules the built record must satisfy; applied once.</param>
+    /// <exception cref="InvalidOperationException">A <typeparamref name="TSettings"/> member has no same-named, settable, assignable <typeparamref name="TOptions"/> member.</exception>
+    public static IServiceCollection AddModuleOptions<TOptions, TSettings>(
+        this IServiceCollection services,
+        string sectionPath,
+        Action<TOptions, TSettings>? build,
+        Action<OptionsBuilder<TOptions>>? validate = null)
+        where TOptions : class, new()
+        where TSettings : class, new()
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentException.ThrowIfNullOrWhiteSpace(sectionPath);
+
+        bool first = !services.Any(descriptor => descriptor.ServiceType == typeof(IOptionsChangeTokenSource<TOptions>));
+        if (first)
+            SettingsOverlayMapper<TOptions, TSettings>.EnsureMatched();
+
+        var builder = services.AddOptions<TOptions>();
+        builder.PostConfigure<IServiceProvider>((options, provider) =>
+        {
+            TSettings settings = BindSettings<TSettings>(provider, sectionPath);
+            if (first)
+                SettingsOverlayMapper<TOptions, TSettings>.Apply(settings, options);
+            build?.Invoke(options, settings);
+        });
+
+        if (!first)
+            return services;
+
+        services.AddOptions<TSettings>().PostConfigure<IServiceProvider>((settings, provider) =>
+            provider.GetService<IConfiguration>()?.GetSection(sectionPath).Bind(settings));
+        services.AddSingleton<IOptionsChangeTokenSource<TSettings>>(provider => SectionChangeTokenSource<TSettings>(provider, sectionPath));
+        services.TryAddSingleton(serviceProvider => serviceProvider.GetRequiredService<IOptions<TSettings>>().Value);
+
+        services.AddSingleton<IOptionsChangeTokenSource<TOptions>>(provider => SectionChangeTokenSource<TOptions>(provider, sectionPath));
+        validate?.Invoke(builder);
+        builder.ValidateDataAnnotations().ValidateOnStart();
+        services.TryAddSingleton(serviceProvider => serviceProvider.GetRequiredService<IOptions<TOptions>>().Value);
+        services.AddSingleton(SettingsRecord.For<TSettings>(sectionPath, SettingsRecordKind.Module));
+        return services;
+    }
+
+    /// <summary>Binds a new <typeparamref name="TSettings"/> from the host configuration section; empty without a configuration.</summary>
+    /// <typeparam name="TSettings">The settings record.</typeparam>
+    /// <param name="provider">The provider the host configuration is read from.</param>
+    /// <param name="sectionPath">The section the record binds to.</param>
+    private static TSettings BindSettings<TSettings>(IServiceProvider provider, string sectionPath)
+        where TSettings : class, new()
+    {
+        var settings = new TSettings();
+        provider.GetService<IConfiguration>()?.GetSection(sectionPath).Bind(settings);
+        return settings;
+    }
+
+    /// <summary>Creates the source that reloads <typeparamref name="T"/> when the section changes; never fires without a configuration.</summary>
+    /// <typeparam name="T">The record the source reloads.</typeparam>
+    /// <param name="provider">The provider the host configuration is read from.</param>
+    /// <param name="sectionPath">The section whose change reloads the record.</param>
+    private static ConfigurationChangeTokenSource<T> SectionChangeTokenSource<T>(IServiceProvider provider, string sectionPath)
+        where T : class
+        => new((IConfiguration?)provider.GetService<IConfiguration>()?.GetSection(sectionPath) ?? new ConfigurationBuilder().Build());
+
     /// <summary>Applies the caller's rules, the data annotations, the boot check, and the projection.</summary>
     /// <typeparam name="T">The record being registered.</typeparam>
     /// <param name="services">The service collection to configure.</param>

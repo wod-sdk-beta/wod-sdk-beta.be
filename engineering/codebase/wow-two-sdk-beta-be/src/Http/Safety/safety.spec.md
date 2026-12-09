@@ -1,6 +1,6 @@
 # Outbound HTTP safety
 
-*Last updated: 2026-09-26*
+*Last updated: 2026-12-09*
 
 ## Contract
 
@@ -22,6 +22,19 @@ This transport does not enforce response-size limits, business URL allowlists or
 services.AddHttpClient("remote-document")
     .AddSafeOutboundHttp(options => options.AllowedHosts.Add("example.com"))
     .AddSdkResilience();
+```
+
+### Policy from DI
+
+`AddSafeOutboundHttp((services, options) => ...)` fills the policy from the provider the primary handler is created with,
+so it can read options that exist only in DI, such as host configuration. The snapshot is built each time the factory
+creates the primary handler, with every check of the overload above: later changes to `options` do not reach the handler,
+and an invalid allowed host throws `ArgumentException` when the handler is created rather than at registration.
+
+```csharp
+services.AddHttpClient("remote-document")
+    .AddSafeOutboundHttp((services, options) =>
+        options.AllowedHosts.Add(services.GetRequiredService<FetchOptions>().Host));
 ```
 
 ## Explicit proxy
