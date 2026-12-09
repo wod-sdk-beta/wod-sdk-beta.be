@@ -9,7 +9,8 @@ namespace WoW.Two.Sdk.Beta.Be.Foundation.Options;
 /// <remarks>
 ///   - validation runs at boot, so a bad value fails the host rather than the first request
 ///   - the record is projected, so a consumer takes <c>T</c> and never <c>IOptions&lt;T&gt;</c>
-///   - <c>required</c> enforces nothing here: the pipeline builds through <c>Activator.CreateInstance</c>
+///   - the one-type recipes build through <c>Activator.CreateInstance</c>, so <c>required</c> enforces nothing there;
+///     <c>AddModuleOptions&lt;TOptions, TSettings&gt;</c> builds through the module's code, so <c>TOptions</c> may declare <c>required</c> members
 ///   - every recipe records the record and its section, so <c>config check</c> runs the same validation and walks the
 ///     section's keys (<c>ConfigCheckCommand</c>)
 /// </remarks>
@@ -82,6 +83,7 @@ public static class OptionsRegistrationExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentException.ThrowIfNullOrWhiteSpace(sectionPath);
+        EnsureNotSettingsRecipe<TOptions>(services);
 
         var builder = services.AddOptions<TOptions>();
         if (configure is not null)
@@ -198,6 +200,23 @@ public static class OptionsRegistrationExtensions
         throw new InvalidOperationException(
             $"{typeof(TOptions).Name} is already registered through AddModuleOptions<{typeof(TOptions).Name}>(section \"{oneType.Section}\"), "
             + $"which fills it from defaults, configure and the section. AddModuleOptions<{typeof(TOptions).Name}, TSettings> builds it from the settings "
+            + "and the two cannot share one options record, so mixing them would skip the settings step. Register it through one recipe.");
+    }
+
+    /// <summary>Throws when <c>AddModuleOptions&lt;TOptions, TSettings&gt;</c> already registered <typeparamref name="TOptions"/>.</summary>
+    /// <typeparam name="TOptions">The options record about to be registered through the one-type recipe.</typeparam>
+    /// <param name="services">The service collection to inspect.</param>
+    /// <exception cref="InvalidOperationException">The settings recipe already registered <typeparamref name="TOptions"/>.</exception>
+    private static void EnsureNotSettingsRecipe<TOptions>(IServiceCollection services)
+        where TOptions : class
+    {
+        if (!services.Any(descriptor => descriptor.ServiceType == typeof(IOptionsFactory<TOptions>)))
+            return;
+
+        throw new InvalidOperationException(
+            $"{typeof(TOptions).Name} is already registered through AddModuleOptions<{typeof(TOptions).Name}, TSettings>, "
+            + "which builds it from the settings. "
+            + $"AddModuleOptions<{typeof(TOptions).Name}> fills it from defaults, configure and the section "
             + "and the two cannot share one options record, so mixing them would skip the settings step. Register it through one recipe.");
     }
 

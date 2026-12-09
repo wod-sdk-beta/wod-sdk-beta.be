@@ -186,6 +186,20 @@ public sealed class ModuleSettingsOptionsTests
     }
 
     [Fact]
+    public void MixingWithTheSettingsRecipeFirst_ShouldThrow_NamingTheOptionsAndBothRecipes()
+    {
+        var services = new ServiceCollection();
+        services.AddModuleOptions<GadgetOptions, GadgetSettings>("Gadget", GadgetBuild.From);
+
+        var mix = () => services.AddModuleOptions<GadgetOptions>("Gadget", configure: null);
+
+        var message = mix.Should().Throw<InvalidOperationException>().Which.Message;
+        message.Should().Contain(nameof(GadgetOptions))
+            .And.Contain("AddModuleOptions<GadgetOptions>")
+            .And.Contain("AddModuleOptions<GadgetOptions, TSettings>");
+    }
+
+    [Fact]
     public void Validate_ShouldRunTheCallersRules_OnTheBuiltOptions()
     {
         var services = new ServiceCollection().AddSingleton<IConfiguration>(Configuration(new() { ["Gadget:Retries"] = "-1" }));
