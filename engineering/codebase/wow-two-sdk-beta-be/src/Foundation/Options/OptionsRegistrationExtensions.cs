@@ -103,67 +103,78 @@ public static class OptionsRegistrationExtensions
     }
 
     /// <summary>
-    /// Registers a module's <typeparamref name="TOptions"/> built from its raw <typeparamref name="TSettings"/>, in this order:
-    /// the settings bind from the host configuration section <paramref name="sectionPath"/>, every set settings member
-    /// overlays the same-named options member, then <paramref name="build"/> runs the module's code logic over the options and
-    /// the raw settings; the options' property initialisers are the defaults for whatever is still unset. The code build sees
-    /// the raw settings and has the final word; configuration wins over the defaults. Every build of the options runs the
-    /// whole order again, including the rebuild after a configuration reload. Safe to call once per caller: every call adds its
-    /// <paramref name="build"/> in call order, the first also binds the section and states the rules.
+    /// Registers a module's <typeparamref name="TOptions"/> through one pipeline: the host configuration section
+    /// <paramref name="sectionPath"/> binds into the raw <typeparamref name="TSettings"/>, <paramref name="build"/> (the module's
+    /// code) creates the options from it, then <paramref name="configure"/> (the host's code) runs. Every value the code sets
+    /// overrides the one before it, and the later code wins; there is no default layer beneath the settings. A fallback that
+    /// should yield to configuration is written in <paramref name="build"/> as <c>settings.X ?? Constants.X</c>.
     /// </summary>
     /// <remarks>
-    ///   - the settings stay raw: a member the section leaves out stays null, so the code build can tell "unset" from a value
-    ///   - defaults need no step of their own: a default never beats a set value, so the initialisers equal "defaults for
-    ///     whatever neither the section nor the build set"
-    ///   - the overlay copies a member whose value is not null, unwrapping <c>Nullable&lt;T&gt;</c>; a collection or complex member is
-    ///     assigned whole, never merged; a non-nullable value-type member is always set, so declare an omittable one nullable
-    ///   - a settings member with no settable, assignable options member of the same name throws from the first call, naming
-    ///     every such member
-    ///   - consumers take <typeparamref name="TOptions"/> for the built record, or <typeparamref name="TSettings"/> when they need
-    ///     the original value; <see cref="IOptionsMonitor{TOptions}"/> reloads either with the section
-    ///   - each call's <paramref name="build"/> receives the settings freshly bound for that build
+    ///   - the settings stay raw: a member the section leaves out is null, so the build tells "unset" from a value
+    ///   - the options are created by <paramref name="build"/> and never by <see cref="Activator"/>, so the options record declares
+    ///     its members <c>required</c> and a build that misses one fails to compile
+    ///   - order for every build of the options: settings, <paramref name="build"/>, <paramref name="configure"/>, then the rules;
+    ///     a section reload reloads the settings first, then runs the whole order again through <see cref="IOptionsMonitor{TOptions}"/>
+    ///   - consumers take <typeparamref name="TOptions"/> for the built record, or <typeparamref name="TSettings"/> for the value the
+    ///     section gave; neither is derived back from the other
+    ///   - safe to call once per caller: the first call's <paramref name="build"/> is the one used and the first call states the
+    ///     rules; a later call adds only its <paramref name="configure"/>, in call order
     ///   - <c>config check</c> walks the section against <typeparamref name="TSettings"/>, the raw shape
     /// </remarks>
-    /// <typeparam name="TOptions">The module's options record, built from the settings and code.</typeparam>
+    /// <typeparam name="TOptions">The module's options record, created by <paramref name="build"/>.</typeparam>
     /// <typeparam name="TSettings">The module's settings record, as the section gives it.</typeparam>
     /// <param name="services">The service collection to configure.</param>
     /// <param name="sectionPath">The host configuration section, such as <c>Validation</c> or <c>Identity:TwoFactor</c>.</param>
-    /// <param name="build">Recalculates and derives options values from the raw settings; null skips the step.</param>
+    /// <param name="build">Creates the options from the raw settings; every value it sets overrides the configured one.</param>
+    /// <param name="configure">The host's code configuration, run after <paramref name="build"/>; null adds none.</param>
     /// <param name="validate">States the rules the built record must satisfy; applied once.</param>
-    /// <exception cref="InvalidOperationException">A <typeparamref name="TSettings"/> member has no same-named, settable, assignable <typeparamref name="TOptions"/> member.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The one-type <c>AddModuleOptions&lt;TOptions&gt;</c> already registered <typeparamref name="TOptions"/>, or an earlier call
+    /// passed a different <paramref name="build"/> for it.
+    /// </exception>
     public static IServiceCollection AddModuleOptions<TOptions, TSettings>(
         this IServiceCollection services,
         string sectionPath,
-        Action<TOptions, TSettings>? build,
+        Func<TSettings, TOptions> build,
+        Action<TOptions>? configure = null,
         Action<OptionsBuilder<TOptions>>? validate = null)
-        where TOptions : class, new()
+        where TOptions : class
         where TSettings : class, new()
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentException.ThrowIfNullOrWhiteSpace(sectionPath);
+        ArgumentNullException.ThrowIfNull(build);
 
-        bool first = !services.Any(descriptor => descriptor.ServiceType == typeof(IOptionsChangeTokenSource<TOptions>));
-        if (first)
-            SettingsOverlayMapper<TOptions, TSettings>.EnsureMatched();
+        var recorded = services.Select(descriptor => descriptor.ImplementationInstance).OfType<ModuleOptionsBuild<TOptions>>().FirstOrDefault();
+        if (recorded is null)
+            EnsureNotOneTypeRecipe<TOptions>(services);
+        else if (!ReferenceEquals(recorded.Build, build))
+            throw new InvalidOperationException(
+                $"{typeof(TOptions).Name} already has a build from an earlier AddModuleOptions<{typeof(TOptions).Name}, {typeof(TSettings).Name}> call, "
+                + "and the first call's build is the one used. Pass the same build delegate again, or pass only the configure to a later call.");
 
         var builder = services.AddOptions<TOptions>();
-        builder.PostConfigure<IServiceProvider>((options, provider) =>
-        {
-            TSettings settings = BindSettings<TSettings>(provider, sectionPath);
-            if (first)
-                SettingsOverlayMapper<TOptions, TSettings>.Apply(settings, options);
-            build?.Invoke(options, settings);
-        });
+        if (configure is not null)
+            builder.Configure(configure);
 
-        if (!first)
+        if (recorded is not null)
             return services;
+
+        services.AddSingleton(new ModuleOptionsBuild<TOptions>(build));
 
         services.AddOptions<TSettings>().PostConfigure<IServiceProvider>((settings, provider) =>
             provider.GetService<IConfiguration>()?.GetSection(sectionPath).Bind(settings));
         services.AddSingleton<IOptionsChangeTokenSource<TSettings>>(provider => SectionChangeTokenSource<TSettings>(provider, sectionPath));
         services.TryAddSingleton(serviceProvider => serviceProvider.GetRequiredService<IOptions<TSettings>>().Value);
 
-        services.AddSingleton<IOptionsChangeTokenSource<TOptions>>(provider => SectionChangeTokenSource<TOptions>(provider, sectionPath));
+        services.AddTransient<IOptionsFactory<TOptions>>(provider => new ModuleOptionsFactory<TOptions, TSettings>(
+            build,
+            provider.GetRequiredService<IOptionsMonitor<TSettings>>(),
+            provider.GetServices<IConfigureOptions<TOptions>>(),
+            provider.GetServices<IPostConfigureOptions<TOptions>>(),
+            provider.GetServices<IValidateOptions<TOptions>>()));
+        services.AddSingleton<IOptionsChangeTokenSource<TOptions>>(provider =>
+            new ModuleOptionsChangeTokenSource<TOptions, TSettings>(provider.GetRequiredService<IOptionsMonitor<TSettings>>()));
         validate?.Invoke(builder);
         builder.ValidateDataAnnotations().ValidateOnStart();
         services.TryAddSingleton(serviceProvider => serviceProvider.GetRequiredService<IOptions<TOptions>>().Value);
@@ -171,16 +182,23 @@ public static class OptionsRegistrationExtensions
         return services;
     }
 
-    /// <summary>Binds a new <typeparamref name="TSettings"/> from the host configuration section; empty without a configuration.</summary>
-    /// <typeparam name="TSettings">The settings record.</typeparam>
-    /// <param name="provider">The provider the host configuration is read from.</param>
-    /// <param name="sectionPath">The section the record binds to.</param>
-    private static TSettings BindSettings<TSettings>(IServiceProvider provider, string sectionPath)
-        where TSettings : class, new()
+    /// <summary>Throws when the one-type <c>AddModuleOptions&lt;TOptions&gt;</c> already registered <typeparamref name="TOptions"/>.</summary>
+    /// <typeparam name="TOptions">The options record about to be registered through the settings recipe.</typeparam>
+    /// <param name="services">The service collection to inspect.</param>
+    /// <exception cref="InvalidOperationException">The one-type recipe already registered <typeparamref name="TOptions"/>.</exception>
+    private static void EnsureNotOneTypeRecipe<TOptions>(IServiceCollection services)
+        where TOptions : class
     {
-        var settings = new TSettings();
-        provider.GetService<IConfiguration>()?.GetSection(sectionPath).Bind(settings);
-        return settings;
+        var oneType = services.Select(descriptor => descriptor.ImplementationInstance)
+            .OfType<SettingsRecord>()
+            .FirstOrDefault(record => record.Type == typeof(TOptions) && record.Kind == SettingsRecordKind.Module);
+        if (oneType is null)
+            return;
+
+        throw new InvalidOperationException(
+            $"{typeof(TOptions).Name} is already registered through AddModuleOptions<{typeof(TOptions).Name}>(section \"{oneType.Section}\"), "
+            + $"which fills it from defaults, configure and the section. AddModuleOptions<{typeof(TOptions).Name}, TSettings> builds it from the settings "
+            + "and the two cannot share one options record, so mixing them would skip the settings step. Register it through one recipe.");
     }
 
     /// <summary>Creates the source that reloads <typeparamref name="T"/> when the section changes; never fires without a configuration.</summary>

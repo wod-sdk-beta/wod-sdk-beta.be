@@ -10,15 +10,15 @@ using Xunit;
 namespace WoW.Two.Sdk.Beta.Be.Foundation.Tests.Options;
 
 /// <summary>
-/// Covers <c>AddModuleOptions&lt;TOptions, TSettings&gt;</c>: the settings bind raw, set members overlay the options, the code
-/// build has the final word, the initialisers are the defaults, and a reload runs the whole order again.
+/// Covers <c>AddModuleOptions&lt;TOptions, TSettings&gt;</c>: the settings bind raw, the module's code build creates the options
+/// from them and has the final word, the host's configure runs after the build, and a reload runs the whole order again.
 /// </summary>
 public sealed class ModuleSettingsOptionsTests
 {
     [Fact]
     public void Settings_ShouldBindRaw_WithAnUnsetMemberNull()
     {
-        using var provider = Provider(new() { ["Gadget:Label"] = "from-config" }, build: null);
+        using var provider = Provider(new() { ["Gadget:Label"] = "from-config" });
 
         var settings = provider.GetRequiredService<GadgetSettings>();
 
@@ -30,155 +30,159 @@ public sealed class ModuleSettingsOptionsTests
     }
 
     [Fact]
-    public void Overlay_ShouldCopyTheSetMembersOnly_AssigningCollectionsWhole()
+    public void Build_ShouldReceiveTheRawSettings_AnUnsetMemberNull()
     {
+        GadgetSettings? seen = null;
         using var provider = Provider(
-            new()
+            new() { ["Gadget:Label"] = "from-config", ["Gadget:Retries"] = "9", ["Gadget:Tags:0"] = "a" },
+            build: settings =>
             {
-                ["Gadget:Label"] = "from-config",
-                ["Gadget:Retries"] = "7",
-                ["Gadget:Verbose"] = "false",
-                ["Gadget:Tags:0"] = "a",
-                ["Gadget:Tags:1"] = "b",
-            },
-            build: null);
-
-        var options = provider.GetRequiredService<GadgetOptions>();
-
-        options.Label.Should().Be("from-config");
-        options.Retries.Should().Be(7, "a nullable settings member is unwrapped");
-        options.Verbose.Should().BeFalse("a set false beats the default true");
-        options.Tags.Should().Equal("a", "b");
-        options.Limit.Should().Be(10, "no settings member exists for it");
-    }
-
-    [Fact]
-    public void Build_ShouldSeeTheRawSettings_AndWinOverThem()
-    {
-        int? sawRetries = -1;
-        string? sawLabel = null;
-        using var provider = Provider(
-            new() { ["Gadget:Label"] = "from-config", ["Gadget:Retries"] = "9" },
-            (options, settings) =>
-            {
-                sawRetries = settings.Retries;
-                sawLabel = settings.Label;
-                options.Label = settings.Label!.ToUpperInvariant();
-                options.Retries = Math.Min(settings.Retries ?? 0, 5);
-                options.Doubled = (settings.Retries ?? 0) * 2;
+                seen = settings;
+                return GadgetBuild.From(settings);
             });
-
-        var options = provider.GetRequiredService<GadgetOptions>();
-
-        sawLabel.Should().Be("from-config");
-        sawRetries.Should().Be(9);
-        options.Label.Should().Be("FROM-CONFIG", "the build runs after the overlay");
-        options.Retries.Should().Be(5);
-        options.Doubled.Should().Be(18);
-    }
-
-    [Fact]
-    public void Build_ShouldSeeAnUnsetMemberAsNull_NotAsTheOptionsDefault()
-    {
-        int? sawRetries = -1;
-        using var provider = Provider([], (_, settings) => sawRetries = settings.Retries);
 
         _ = provider.GetRequiredService<GadgetOptions>();
 
-        sawRetries.Should().BeNull("the options default is 3, the raw settings hold nothing");
+        seen.Should().NotBeNull();
+        seen!.Label.Should().Be("from-config");
+        seen.Retries.Should().Be(9);
+        seen.Tags.Should().Equal("a");
+        seen.Verbose.Should().BeNull("the build sees what the section gave, never a default");
+        seen.Should().BeSameAs(provider.GetRequiredService<IOptionsMonitor<GadgetSettings>>().CurrentValue);
     }
 
     [Fact]
-    public void Defaults_ShouldSurvive_WhereNothingSetAMember()
+    public void Build_ShouldOverrideTheConfiguredValue_WhereItSetsOne()
     {
-        using var provider = Provider([], build: null);
+        using var provider = Provider(
+            new() { ["Gadget:Label"] = "from-config", ["Gadget:Retries"] = "9" },
+            build: settings => GadgetBuild.From(settings, label: "from-code", retries: Math.Min(settings.Retries ?? 0, 5)));
 
         var options = provider.GetRequiredService<GadgetOptions>();
 
-        options.Label.Should().Be("plain");
-        options.Retries.Should().Be(3);
-        options.Limit.Should().Be(10);
-        options.Verbose.Should().BeTrue();
-        options.Tags.Should().Equal("default");
-        options.Doubled.Should().Be(0);
+        options.Label.Should().Be("from-code", "a value the code sets is an override, not a default");
+        options.Retries.Should().Be(5);
+        provider.GetRequiredService<GadgetSettings>().Label.Should().Be("from-config", "the settings keep what the section gave");
     }
 
     [Fact]
-    public void WithoutAConfiguration_ShouldGiveEmptySettings_AndDefaultOptions()
+    public void Build_ShouldYieldToConfig_WhereItWritesAFallbackWithTheCoalesce()
+    {
+        using var configured = Provider(new() { ["Gadget:Retries"] = "7" }, build: GadgetBuild.From);
+        using var unset = Provider([], build: GadgetBuild.From);
+
+        configured.GetRequiredService<GadgetOptions>().Retries.Should().Be(7, "settings.Retries ?? Fallback yields to config");
+        unset.GetRequiredService<GadgetOptions>().Retries.Should().Be(GadgetBuild.FallbackRetries, "unset falls to the fallback");
+    }
+
+    [Fact]
+    public void Configure_ShouldRunAfterTheBuild_AndWin()
+    {
+        var services = new ServiceCollection().AddSingleton<IConfiguration>(Configuration(new() { ["Gadget:Label"] = "from-config" }));
+        services.AddModuleOptions<GadgetOptions, GadgetSettings>(
+            "Gadget",
+            settings => GadgetBuild.From(settings, label: "from-build"),
+            configure: options => options.Label += "+host");
+        using var provider = services.BuildServiceProvider();
+
+        provider.GetRequiredService<GadgetOptions>().Label.Should().Be("from-build+host", "the host's code runs after the module's build");
+    }
+
+    [Fact]
+    public void RequiredMembers_ShouldBeBuiltThroughTheInitialiser_WithNoActivator()
+    {
+        var services = new ServiceCollection().AddSingleton<IConfiguration>(Configuration(new() { ["Sealed:Name"] = "from-config" }));
+        services.AddModuleOptions<SealedOptions, SealedSettings>(
+            "Sealed", settings => new SealedOptions("built") { Name = settings.Name ?? "fallback" });
+        using var provider = services.BuildServiceProvider();
+
+        var options = provider.GetRequiredService<SealedOptions>();
+
+        options.Name.Should().Be("from-config");
+        options.Origin.Should().Be("built", "the type has no parameterless constructor, so only the build could create it");
+    }
+
+    [Fact]
+    public void WithoutAConfiguration_ShouldGiveEmptySettings_AndTheBuildsFallbacks()
     {
         var services = new ServiceCollection();
-        services.AddModuleOptions<GadgetOptions, GadgetSettings>("Gadget", (options, settings) => options.Doubled = settings.Retries ?? -1);
+        services.AddModuleOptions<GadgetOptions, GadgetSettings>("Gadget", GadgetBuild.From);
         using var provider = services.BuildServiceProvider();
 
         provider.GetRequiredService<GadgetSettings>().Label.Should().BeNull();
-        var options = provider.GetRequiredService<GadgetOptions>();
-        options.Label.Should().Be("plain");
-        options.Doubled.Should().Be(-1);
+        provider.GetRequiredService<GadgetOptions>().Label.Should().Be(GadgetBuild.FallbackLabel);
     }
 
     [Fact]
-    public void UnmatchedSettingsMembers_ShouldThrowAtRegistration_NamingEveryOne()
-    {
-        var services = new ServiceCollection();
-
-        var register = () => services.AddModuleOptions<MismatchedOptions, MismatchedSettings>("Mismatch", build: null);
-
-        var message = register.Should().Throw<InvalidOperationException>().Which.Message;
-        message.Should().Contain("Orphan", "no options member has the name")
-            .And.Contain("Locked", "the options member has no setter")
-            .And.Contain("Typed", "the options member takes another type")
-            .And.NotContain("Label", "a matched member is not reported");
-    }
-
-    [Fact]
-    public void Reload_ShouldRebuildTheOptions_ReadThroughTheMonitor()
+    public void Reload_ShouldRebuildThroughBuildAndConfigure_ReadThroughTheMonitor()
     {
         var root = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { ["Gadget:Label"] = "first", ["Gadget:Retries"] = "2" })
             .Build();
         var services = new ServiceCollection().AddSingleton<IConfiguration>(root);
         services.AddModuleOptions<GadgetOptions, GadgetSettings>(
-            "Gadget", (options, settings) => options.Doubled = (settings.Retries ?? 0) * 2);
+            "Gadget",
+            settings => GadgetBuild.From(settings, doubled: (settings.Retries ?? 0) * 2),
+            configure: options => options.Label += "!");
         using var provider = services.BuildServiceProvider();
         var monitor = provider.GetRequiredService<IOptionsMonitor<GadgetOptions>>();
         var settingsMonitor = provider.GetRequiredService<IOptionsMonitor<GadgetSettings>>();
         monitor.CurrentValue.Doubled.Should().Be(4);
+        monitor.CurrentValue.Label.Should().Be("first!");
 
         root["Gadget:Label"] = "second";
         root["Gadget:Retries"] = "5";
         root.Reload();
 
-        monitor.CurrentValue.Label.Should().Be("second");
-        monitor.CurrentValue.Retries.Should().Be(5);
-        monitor.CurrentValue.Doubled.Should().Be(10, "the code build runs again on the reload");
-        monitor.CurrentValue.Limit.Should().Be(10, "an initialiser default survives the rebuild");
         settingsMonitor.CurrentValue.Label.Should().Be("second");
+        monitor.CurrentValue.Label.Should().Be("second!", "the build and then the configure run again on the reload");
+        monitor.CurrentValue.Retries.Should().Be(5);
+        monitor.CurrentValue.Doubled.Should().Be(10);
     }
 
     [Fact]
-    public void TwoCalls_ShouldRunBothBuildsInCallOrder_AndRegisterTheRulesOnce()
+    public void TwoCalls_ShouldRunTheSecondConfigureAfterTheFirst_AndRegisterTheRulesOnce()
     {
-        var order = new List<string>();
         var services = new ServiceCollection().AddSingleton<IConfiguration>(Configuration(new() { ["Gadget:Retries"] = "1" }));
-        services.AddModuleOptions<GadgetOptions, GadgetSettings>("Gadget", (options, _) =>
-        {
-            order.Add("first");
-            options.Doubled = 1;
-        });
-        services.AddModuleOptions<GadgetOptions, GadgetSettings>("Gadget", (options, settings) =>
-        {
-            order.Add("second");
-            options.Doubled += 10 + (settings.Retries ?? 0);
-        });
+        Func<GadgetSettings, GadgetOptions> build = GadgetBuild.From;
+        services.AddModuleOptions("Gadget", build, configure: options => options.Label = "first");
+        services.AddModuleOptions("Gadget", build, configure: options => options.Label += "+second");
         using var provider = services.BuildServiceProvider();
 
         var options = provider.GetRequiredService<GadgetOptions>();
 
-        order.Should().Equal("first", "second");
-        options.Doubled.Should().Be(12);
-        options.Retries.Should().Be(1, "the first call's overlay ran once");
+        options.Label.Should().Be("first+second");
+        options.Retries.Should().Be(1);
         services.Count(descriptor => descriptor.ServiceType == typeof(IOptionsChangeTokenSource<GadgetOptions>)).Should().Be(1);
         services.Count(descriptor => descriptor.ServiceType == typeof(IOptionsChangeTokenSource<GadgetSettings>)).Should().Be(1);
+        services.Count(descriptor => descriptor.ServiceType == typeof(IOptionsFactory<GadgetOptions>)).Should().Be(1);
+    }
+
+    [Fact]
+    public void TwoCalls_ShouldUseTheFirstBuild_AndThrowForADifferentOne()
+    {
+        var services = new ServiceCollection();
+        services.AddModuleOptions<GadgetOptions, GadgetSettings>("Gadget", settings => GadgetBuild.From(settings, label: "first"));
+
+        var second = () => services.AddModuleOptions<GadgetOptions, GadgetSettings>("Gadget", settings => GadgetBuild.From(settings, label: "second"));
+
+        second.Should().Throw<InvalidOperationException>().Which.Message.Should().Contain(nameof(GadgetOptions));
+        using var provider = services.BuildServiceProvider();
+        provider.GetRequiredService<GadgetOptions>().Label.Should().Be("first", "the first call's build is the one used");
+    }
+
+    [Fact]
+    public void MixingWithTheOneTypeRecipe_ShouldThrow_NamingTheOptionsAndBothRecipes()
+    {
+        var services = new ServiceCollection();
+        services.AddModuleOptions<GadgetOptions>("Gadget", configure: null);
+
+        var mix = () => services.AddModuleOptions<GadgetOptions, GadgetSettings>("Gadget", GadgetBuild.From);
+
+        var message = mix.Should().Throw<InvalidOperationException>().Which.Message;
+        message.Should().Contain(nameof(GadgetOptions))
+            .And.Contain("AddModuleOptions<GadgetOptions>")
+            .And.Contain("AddModuleOptions<GadgetOptions, TSettings>");
     }
 
     [Fact]
@@ -186,7 +190,7 @@ public sealed class ModuleSettingsOptionsTests
     {
         var services = new ServiceCollection().AddSingleton<IConfiguration>(Configuration(new() { ["Gadget:Retries"] = "-1" }));
         services.AddModuleOptions<GadgetOptions, GadgetSettings>(
-            "Gadget", build: null, validate: rules => rules.Validate(gadget => gadget.Retries >= 0, "Retries is negative."));
+            "Gadget", GadgetBuild.From, validate: rules => rules.Validate(gadget => gadget.Retries >= 0, "Retries is negative."));
         using var provider = services.BuildServiceProvider();
 
         var read = () => provider.GetRequiredService<GadgetOptions>();
@@ -198,7 +202,7 @@ public sealed class ModuleSettingsOptionsTests
     public void DataAnnotations_ShouldRunOnTheBuiltOptions_WhereOnlyTheBuildBreaksTheRule()
     {
         var services = new ServiceCollection();
-        services.AddModuleOptions<GadgetOptions, GadgetSettings>("Gadget", (options, _) => options.Limit = 500);
+        services.AddModuleOptions<GadgetOptions, GadgetSettings>("Gadget", settings => GadgetBuild.From(settings, limit: 500));
         using var provider = services.BuildServiceProvider();
 
         var read = () => provider.GetRequiredService<GadgetOptions>();
@@ -207,7 +211,7 @@ public sealed class ModuleSettingsOptionsTests
     }
 
     [Fact]
-    public async Task ConfigCheck_ShouldWalkTheSectionAgainstTheRawSettings()
+    public async Task SettingsRecord_ShouldBeRecorded_SoConfigCheckWalksTheSectionAgainstTheRawSettings()
     {
         var settings = new Dictionary<string, string?>
         {
@@ -216,7 +220,7 @@ public sealed class ModuleSettingsOptionsTests
             ["Gadget:Doubled"] = "4",
         };
         var services = new ServiceCollection().AddSingleton<IConfiguration>(Configuration(settings));
-        services.AddModuleOptions<GadgetOptions, GadgetSettings>("Gadget", build: null).AddSettingsRoot("Gadget");
+        services.AddModuleOptions<GadgetOptions, GadgetSettings>("Gadget", GadgetBuild.From).AddSettingsRoot("Gadget");
         await using var provider = services.BuildServiceProvider();
         using var output = new StringWriter();
         using var error = new StringWriter();
@@ -227,10 +231,10 @@ public sealed class ModuleSettingsOptionsTests
         ConfigCheckResult.FromOutput(output.ToString())!.Unknown.Should().Equal("Gadget:Doubled");
     }
 
-    private static ServiceProvider Provider(Dictionary<string, string?> values, Action<GadgetOptions, GadgetSettings>? build)
+    private static ServiceProvider Provider(Dictionary<string, string?> values, Func<GadgetSettings, GadgetOptions>? build = null)
     {
         var services = new ServiceCollection().AddSingleton<IConfiguration>(Configuration(values));
-        services.AddModuleOptions<GadgetOptions, GadgetSettings>("Gadget", build);
+        services.AddModuleOptions<GadgetOptions, GadgetSettings>("Gadget", build ?? GadgetBuild.From);
         return services.BuildServiceProvider();
     }
 
@@ -254,54 +258,73 @@ public sealed class GadgetSettings
     public List<string>? Tags { get; init; }
 }
 
-/// <summary>A module's options, built from <see cref="GadgetSettings"/> and code.</summary>
+/// <summary>A module's options: every member required with no initialiser, so a build that misses one fails to compile.</summary>
 public sealed class GadgetOptions
 {
     /// <summary>Gets or sets the gadget's label.</summary>
-    public string Label { get; set; } = "plain";
+    public required string Label { get; set; }
 
     /// <summary>Gets or sets how many times the gadget retries.</summary>
-    public int Retries { get; set; } = 3;
+    public required int Retries { get; set; }
 
     /// <summary>Gets or sets whether the gadget logs verbosely.</summary>
-    public bool Verbose { get; set; } = true;
+    public required bool Verbose { get; set; }
 
     /// <summary>Gets or sets the gadget's tags.</summary>
-    public List<string> Tags { get; set; } = ["default"];
+    public required List<string> Tags { get; set; }
 
     /// <summary>Gets or sets the most work the gadget takes; no settings member sets it.</summary>
     [Range(1, 100)]
-    public int Limit { get; set; } = 10;
+    public required int Limit { get; set; }
 
     /// <summary>Gets or sets a value the module's code derives from the settings.</summary>
-    public int Doubled { get; set; }
+    public required int Doubled { get; set; }
 }
 
-/// <summary>Settings with members the options cannot take.</summary>
-public sealed class MismatchedSettings
+/// <summary>The gadget module's code build and the fallbacks it keeps beside it.</summary>
+public static class GadgetBuild
 {
-    /// <summary>Gets the label, which the options take.</summary>
-    public string? Label { get; init; }
+    /// <summary>The label used when the section sets none.</summary>
+    public const string FallbackLabel = "plain";
 
-    /// <summary>Gets a member no options member is named after.</summary>
-    public int? Orphan { get; init; }
+    /// <summary>The retry count used when the section sets none.</summary>
+    public const int FallbackRetries = 3;
 
-    /// <summary>Gets a member whose options partner has no setter.</summary>
-    public string? Locked { get; init; }
+    /// <summary>Builds the options from the raw settings; a fallback is written as <c>settings.X ?? Fallback</c> so config wins.</summary>
+    /// <param name="settings">The raw settings.</param>
+    public static GadgetOptions From(GadgetSettings settings) => From(settings, label: null);
 
-    /// <summary>Gets a member whose options partner takes another type.</summary>
-    public string? Typed { get; init; }
+    /// <summary>Builds the options, with the named values set by code as overrides of the settings.</summary>
+    /// <param name="settings">The raw settings.</param>
+    /// <param name="label">A label the code sets, overriding the configured one; null takes the settings.</param>
+    /// <param name="retries">A retry count the code sets, overriding the configured one; null takes the settings.</param>
+    /// <param name="limit">A limit the code sets.</param>
+    /// <param name="doubled">A derived value the code sets.</param>
+    public static GadgetOptions From(GadgetSettings settings, string? label = null, int? retries = null, int? limit = null, int? doubled = null) => new()
+    {
+        Label = label ?? settings.Label ?? FallbackLabel,
+        Retries = retries ?? settings.Retries ?? FallbackRetries,
+        Verbose = settings.Verbose ?? true,
+        Tags = settings.Tags ?? ["default"],
+        Limit = limit ?? 10,
+        Doubled = doubled ?? 0,
+    };
 }
 
-/// <summary>Options that take only <see cref="MismatchedSettings.Label"/> from <see cref="MismatchedSettings"/>.</summary>
-public sealed class MismatchedOptions
+/// <summary>Settings for an options record the build alone can create.</summary>
+public sealed class SealedSettings
 {
-    /// <summary>Gets or sets the label.</summary>
-    public string Label { get; set; } = "";
+    /// <summary>Gets the name.</summary>
+    public string? Name { get; init; }
+}
 
-    /// <summary>Gets the locked value, with no setter.</summary>
-    public string Locked { get; } = "";
+/// <summary>Options with no parameterless constructor and a <c>required</c> member: only a build can create it.</summary>
+/// <param name="origin">Where the record was created.</param>
+public sealed class SealedOptions(string origin)
+{
+    /// <summary>Gets the name.</summary>
+    public required string Name { get; init; }
 
-    /// <summary>Gets or sets the typed value as a number.</summary>
-    public int Typed { get; set; }
+    /// <summary>Gets where the record was created.</summary>
+    public string Origin { get; } = origin;
 }
