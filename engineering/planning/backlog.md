@@ -11,65 +11,65 @@ The SDK versions as NuGet `10.y.z-beta`, so a feature reads `shipped` once the p
 | Feature | State | Spec |
 |---|---|---|
 | One-call API defaults (`AddApiDefaults`) | shipped | — |
-| Test hosts, container fixtures, fakes and harnesses | shipped | [Testing.spec.md](../codebase/wow-two-sdk-beta-be/src/Testing/Testing.spec.md) |
+| Test hosts, container fixtures, fakes and harnesses | shipped | [Testing.spec.md](../codebase/wod-sdk-beta-be/src/Testing/Testing.spec.md) |
 | Errors, results and exception mapping | shipped | — |
 | Validation with advisories and translated messages | shipped | — |
-| Format rules: name slug, GitHub repository, image, hosts, IPv4, SSH keys, https address | implemented | [formats.md](../codebase/wow-two-sdk-beta-be/src/Foundation/Validation/Formats/formats.md) |
+| Format rules: name slug, GitHub repository, image, hosts, IPv4, SSH keys, https address | implemented | [formats.md](../codebase/wod-sdk-beta-be/src/Foundation/Validation/Formats/formats.md) |
 | Serialization presets and stored JSON profiles | shipped | — |
-| YAML reader with line-numbered refusals | implemented | [yaml.md](../codebase/wow-two-sdk-beta-be/src/Foundation/Serialization/Yaml/yaml.md) |
+| YAML reader with line-numbered refusals | implemented | [yaml.md](../codebase/wod-sdk-beta-be/src/Foundation/Serialization/Yaml/yaml.md) |
 | Time, identifier, naming and configuration primitives | shipped | — |
-| Envelope encryption | shipped | [Security.spec.md](../codebase/wow-two-sdk-beta-be/src/Foundation/Security/Security.spec.md) |
-| Re-read master key brokers (file, environment), canary proof, key and value fingerprint hashers | implemented | [Security.spec.md](../codebase/wow-two-sdk-beta-be/src/Foundation/Security/Security.spec.md) |
-| Hash-chained audit trail | shipped | [HashChain.spec.md](../codebase/wow-two-sdk-beta-be/src/Foundation/Audit/HashChain.spec.md) |
+| Envelope encryption | shipped | [Security.spec.md](../codebase/wod-sdk-beta-be/src/Foundation/Security/Security.spec.md) |
+| Re-read master key brokers (file, environment), canary proof, key and value fingerprint hashers | implemented | [Security.spec.md](../codebase/wod-sdk-beta-be/src/Foundation/Security/Security.spec.md) |
+| Hash-chained audit trail | shipped | [HashChain.spec.md](../codebase/wod-sdk-beta-be/src/Foundation/Audit/HashChain.spec.md) |
 | Logging, tracing, metrics and health checks | shipped | — |
 | Proxy-aware hosting and request limits | shipped | — |
 | OpenAPI and ProblemDetails responses | shipped | — |
 | Secure headers, CORS and SPA antiforgery | shipped | — |
 | Rate limits, usage quotas and captcha | shipped | — |
 | Idempotency keys, conditional requests and paging | shipped | — |
-| Request context: language and device | shipped | [RequestContext.spec.md](../codebase/wow-two-sdk-beta-be/src/Web/RequestContext/RequestContext.spec.md) |
-| Mediator with CQRS markers and behaviors | shipped | [Mediator.spec.md](../codebase/wow-two-sdk-beta-be/src/Mediator/Mediator.spec.md) |
-| Transactional mediator requests | shipped | [data-units.spec.md](../codebase/wow-two-sdk-beta-be/src/Mediator/DataUnits/data-units.spec.md) |
+| Request context: language and device | shipped | [RequestContext.spec.md](../codebase/wod-sdk-beta-be/src/Web/RequestContext/RequestContext.spec.md) |
+| Mediator with CQRS markers and behaviors | shipped | [Mediator.spec.md](../codebase/wod-sdk-beta-be/src/Mediator/Mediator.spec.md) |
+| Transactional mediator requests | shipped | [data-units.spec.md](../codebase/wod-sdk-beta-be/src/Mediator/DataUnits/data-units.spec.md) |
 | Feature flags and gates | shipped | — |
-| JWT, cookie and OIDC authentication | moved to Identity | [wow-two-sdk-beta.identity](https://github.com/wow-two-sdk-beta/wow-two-sdk-beta.identity) |
-| OAuth sign-in with claim normalization | moved to Identity | [wow-two-sdk-beta.identity](https://github.com/wow-two-sdk-beta/wow-two-sdk-beta.identity) |
-| Authorization policies and allowlists | moved to Identity | [wow-two-sdk-beta.identity](https://github.com/wow-two-sdk-beta/wow-two-sdk-beta.identity) |
-| User accounts: passwords, email, lockout, roles, 2FA, phone, passkeys | moved to Identity | [wow-two-sdk-beta.identity](https://github.com/wow-two-sdk-beta/wow-two-sdk-beta.identity) |
-| Account HTTP API and passwordless email sign-in | moved to Identity | [wow-two-sdk-beta.identity](https://github.com/wow-two-sdk-beta/wow-two-sdk-beta.identity) |
-| OTP delivery over Telegram, SMS, WhatsApp and email | moved to Identity | [wow-two-sdk-beta.identity](https://github.com/wow-two-sdk-beta/wow-two-sdk-beta.identity) |
-| API keys | moved to Identity | [wow-two-sdk-beta.identity](https://github.com/wow-two-sdk-beta/wow-two-sdk-beta.identity) |
-| Guest sessions | moved to Identity | [wow-two-sdk-beta.identity](https://github.com/wow-two-sdk-beta/wow-two-sdk-beta.identity) |
+| JWT, cookie and OIDC authentication | moved to Identity | [wod-sdk-beta.identity](https://github.com/wod-sdk-beta/wod-sdk-beta.identity) |
+| OAuth sign-in with claim normalization | moved to Identity | [wod-sdk-beta.identity](https://github.com/wod-sdk-beta/wod-sdk-beta.identity) |
+| Authorization policies and allowlists | moved to Identity | [wod-sdk-beta.identity](https://github.com/wod-sdk-beta/wod-sdk-beta.identity) |
+| User accounts: passwords, email, lockout, roles, 2FA, phone, passkeys | moved to Identity | [wod-sdk-beta.identity](https://github.com/wod-sdk-beta/wod-sdk-beta.identity) |
+| Account HTTP API and passwordless email sign-in | moved to Identity | [wod-sdk-beta.identity](https://github.com/wod-sdk-beta/wod-sdk-beta.identity) |
+| OTP delivery over Telegram, SMS, WhatsApp and email | moved to Identity | [wod-sdk-beta.identity](https://github.com/wod-sdk-beta/wod-sdk-beta.identity) |
+| API keys | moved to Identity | [wod-sdk-beta.identity](https://github.com/wod-sdk-beta/wod-sdk-beta.identity) |
+| Guest sessions | moved to Identity | [wod-sdk-beta.identity](https://github.com/wod-sdk-beta/wod-sdk-beta.identity) |
 | EF Core and Dapper persistence | shipped | — |
-| SQL migrator and `wow-migrate` CLI | shipped | — |
-| Migrate verb engine: kinds, compatible boot, bounded locks, events, dependencies, extensions, seed files | implemented | [bespoke.md](../codebase/wow-two-sdk-beta-be/src/Data/Migrations/Bespoke/bespoke.md) § Verb engine; migrations spec lane A, engine half |
-| `app migrate <verb>` tree, host helper, `sets --json`; `wow-migrate` on the same tree; EF and DbUp sets | implemented | [commands.md](../codebase/wow-two-sdk-beta-be/src/Data/Migrations/Commands/commands.md); migrations spec lane A, tree half |
-| Migrations-tier lint, harness idempotency mode, image E2E verb harness | implemented | [Testing.Data Migrations.md](../codebase/wow-two-sdk-beta-be/src/Testing.Data/Migrations/Migrations.md); migrations spec lane B |
-| Data sessions and nested units | shipped | [sessions.spec.md](../codebase/wow-two-sdk-beta-be/src/Data/Sessions/sessions.spec.md) |
+| SQL migrator and `wod-migrate` CLI | shipped | — |
+| Migrate verb engine: kinds, compatible boot, bounded locks, events, dependencies, extensions, seed files | implemented | [bespoke.md](../codebase/wod-sdk-beta-be/src/Data/Migrations/Bespoke/bespoke.md) § Verb engine; migrations spec lane A, engine half |
+| `app migrate <verb>` tree, host helper, `sets --json`; `wod-migrate` on the same tree; EF and DbUp sets | implemented | [commands.md](../codebase/wod-sdk-beta-be/src/Data/Migrations/Commands/commands.md); migrations spec lane A, tree half |
+| Migrations-tier lint, harness idempotency mode, image E2E verb harness | implemented | [Testing.Data Migrations.md](../codebase/wod-sdk-beta-be/src/Testing.Data/Migrations/Migrations.md); migrations spec lane B |
+| Data sessions and nested units | shipped | [sessions.spec.md](../codebase/wod-sdk-beta-be/src/Data/Sessions/sessions.spec.md) |
 | Entity specs, concurrency tokens and transaction locks | shipped | — |
 | Caching with commit-aware invalidation | shipped | — |
-| Coalescing memo whose forced refresh joins a read in flight | implemented | [memo.md](../codebase/wow-two-sdk-beta-be/src/Caching/Memo/memo.md) |
-| Resilient, destination-safe outbound HTTP | shipped | [safety.spec.md](../codebase/wow-two-sdk-beta-be/src/Http/Safety/safety.spec.md) |
-| Event bus with outbox, inbox, sagas and dead-letter admin | shipped | [Messaging.spec.md](../codebase/wow-two-sdk-beta-be/src/Messaging/Messaging.spec.md) |
-| Webhooks: outbound, inbound and durable subscriptions | shipped | [Webhooks.spec.md](../codebase/wow-two-sdk-beta-be/src/Messaging/Webhooks/Webhooks.spec.md) |
+| Coalescing memo whose forced refresh joins a read in flight | implemented | [memo.md](../codebase/wod-sdk-beta-be/src/Caching/Memo/memo.md) |
+| Resilient, destination-safe outbound HTTP | shipped | [safety.spec.md](../codebase/wod-sdk-beta-be/src/Http/Safety/safety.spec.md) |
+| Event bus with outbox, inbox, sagas and dead-letter admin | shipped | [Messaging.spec.md](../codebase/wod-sdk-beta-be/src/Messaging/Messaging.spec.md) |
+| Webhooks: outbound, inbound and durable subscriptions | shipped | [Webhooks.spec.md](../codebase/wod-sdk-beta-be/src/Messaging/Webhooks/Webhooks.spec.md) |
 | Background jobs and batch pipelines | shipped | — |
 | Email templates, SMS, WhatsApp and push | shipped | — |
 | Blob storage with signed URLs | shipped | — |
 | Image and PDF tools | shipped | — |
 | Word, Markdown, CSV and XLSX documents | shipped | — |
 | Captions and YouTube link parsing | shipped | — |
-| QR and barcode rendering | shipped | [Rendering.spec.md](../codebase/wow-two-sdk-beta-be/src/Codes/Rendering/Rendering.spec.md) |
-| Scanner payload encoders | shipped | [Payloads.spec.md](../codebase/wow-two-sdk-beta-be/src/Codes/Payloads/Payloads.spec.md) |
+| QR and barcode rendering | shipped | [Rendering.spec.md](../codebase/wod-sdk-beta-be/src/Codes/Rendering/Rendering.spec.md) |
+| Scanner payload encoders | shipped | [Payloads.spec.md](../codebase/wod-sdk-beta-be/src/Codes/Payloads/Payloads.spec.md) |
 | Geo primitives and IP location | shipped | — |
 | Realtime over SignalR, SSE and WebSockets | shipped | — |
 | Request localization and formatters | shipped | — |
 | GitHub and container-registry clients | shipped | — |
-| Commit-keyed GitHub repository reader and a multi-repository GitHub fake | implemented | [github.md](../codebase/wow-two-sdk-beta-be/src/Integrations/GitHub/github.md) |
+| Commit-keyed GitHub repository reader and a multi-repository GitHub fake | implemented | [github.md](../codebase/wod-sdk-beta-be/src/Integrations/GitHub/github.md) |
 | Per-row multi-tenancy | shipped | — |
 | AI chat and embeddings over Ollama | shipped | — |
-| Stateless HTTP MCP hosting with endpoint and tool authorization, origin and size guard, agent-readable tool errors | implemented | [Mcp.spec.md](../codebase/wow-two-sdk-beta-be/src/Ai/Mcp/Mcp.spec.md) |
-| Periodic scoped jobs, configured intervals and wakeable schedules | implemented | [core.md](../codebase/wow-two-sdk-beta-be/src/Jobs/Core/core.md) |
-| Bounded child processes | implemented | [processes.md](../codebase/wow-two-sdk-beta-be/src/Integrations/Processes/processes.md) |
-| Atomic file writes and race-safe upserts | implemented | [uniqueness.md](../codebase/wow-two-sdk-beta-be/src/Data/EntityFrameworkCore/Uniqueness/uniqueness.md) |
+| Stateless HTTP MCP hosting with endpoint and tool authorization, origin and size guard, agent-readable tool errors | implemented | [Mcp.spec.md](../codebase/wod-sdk-beta-be/src/Ai/Mcp/Mcp.spec.md) |
+| Periodic scoped jobs, configured intervals and wakeable schedules | implemented | [core.md](../codebase/wod-sdk-beta-be/src/Jobs/Core/core.md) |
+| Bounded child processes | implemented | [processes.md](../codebase/wod-sdk-beta-be/src/Integrations/Processes/processes.md) |
+| Atomic file writes and race-safe upserts | implemented | [uniqueness.md](../codebase/wod-sdk-beta-be/src/Data/EntityFrameworkCore/Uniqueness/uniqueness.md) |
 | Payments | planned | — |
 | Search | planned | — |
 | Workflow | planned | — |
@@ -78,7 +78,7 @@ The SDK versions as NuGet `10.y.z-beta`, so a feature reads `shipped` once the p
 
 ## Specced next
 
-ChatGPT builds these in the pull order of wow-two-ws `system/sessions/events-integration/tasks/tasks.md`; each row's spec is its id in the named file there. Delete a row when it ships, with any older row it covers.
+ChatGPT builds these in the pull order of wod-ws `system/sessions/events-integration/tasks/tasks.md`; each row's spec is its id in the named file there. Delete a row when it ships, with any older row it covers.
 
 | Item | Type | Notes |
 |---|---|---|
@@ -128,7 +128,7 @@ SDK vectors without a group of their own below; each row is the vector's next co
 
 ## Migrations
 
-Migrations spec (`wow-two-ws/ideas/migrations-analysis-2026-10/migrations-spec.md` § 3.1); lanes A (engine and tree) and B are implemented.
+Migrations spec (`wod-ws/ideas/migrations-analysis-2026-10/migrations-spec.md` § 3.1); lanes A (engine and tree) and B are implemented.
 
 | Item | Type | Notes |
 |---|---|---|
@@ -250,5 +250,5 @@ Migrations spec (`wow-two-ws/ideas/migrations-analysis-2026-10/migrations-spec.m
 | Re-pin the direct consumers to the latest beta | engineering | TransportBrain, Tnis, TnisMintrans, Wheelhouse, SecretsVault, ListingShelf, Sift, Arcade, MuseumsGallery, TranscriptForge (plus its caption-parser namespace), product template; ForeverPin re-verifies on published `10.0.60-beta`; the ten first-batch ventures (ConfigChecker, CustomerPromises, DocumentationChecker, EpubReview, FileWatch, PodcastReadiness, ProcedureReview, RetainerBalance, TrainingSeats, VendorRenewals) pin a local `10.0.60-beta.local` build |
 | Dogfood the identity slices in Haven.Auth | product | Identity build step 10 — [identity](../research/identity/identity-architecture.md) |
 | Adopt `Media.Pdf` and `Media.Word` in pdf-editor | product | The extraction source proves parity first — [images and PDF](../research/media/images-and-pdf.md) |
-| Adopt `app migrate` in Identity, dropping `HostConfiguration.MigrateAsync` | product | Two lines in `Program.cs`; then each product in M48's order — [commands](../codebase/wow-two-sdk-beta-be/src/Data/Migrations/Commands/commands.md) |
+| Adopt `app migrate` in Identity, dropping `HostConfiguration.MigrateAsync` | product | Two lines in `Program.cs`; then each product in M48's order — [commands](../codebase/wod-sdk-beta-be/src/Data/Migrations/Commands/commands.md) |
 | Drop the legacy `-- contract:` line from the migrations lint | engineering | No migration in the workbench uses it (checked 2026-10-29); `MigrationLint.cs`, `MigrationLintRules.cs` and their test |

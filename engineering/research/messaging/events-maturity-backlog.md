@@ -34,7 +34,7 @@ Consciously deferred while shipping Waves 0–1; each remains in the tiered back
 
 ## 1. Tier A — correctness bugs (fix first)
 
-> **Wave 0 shipped 2026-07-10** — A1 (Kafka/NATS unparseable → re-produce to DLQ, RabbitMQ already nacked→DLX) · A2 (delivery-count: NATS native `NumDelivered`, RabbitMQ `Redelivered` flag, Kafka baseline `1` — true count needs a header-bump, deferred to Wave 2) · A5 (outbox `MaxDispatchAttempts` give-up + retention prune) · A6 (`DeadLetterAsync(reason, exception, ct)` — captures exception type; Kafka/NATS stamp `wt-dl-*` death headers) · A9 (`AddMeter("WoW.Two.*")`). Suite: 15 pass / 1 skip; in-mem dead-letter test asserts exception capture. **Remaining: A3/A4 (conn recovery + publisher confirms) · A7/A8 (broker delay/TTL mapping + re-enqueue retry) → Wave 2.**
+> **Wave 0 shipped 2026-07-10** — A1 (Kafka/NATS unparseable → re-produce to DLQ, RabbitMQ already nacked→DLX) · A2 (delivery-count: NATS native `NumDelivered`, RabbitMQ `Redelivered` flag, Kafka baseline `1` — true count needs a header-bump, deferred to Wave 2) · A5 (outbox `MaxDispatchAttempts` give-up + retention prune) · A6 (`DeadLetterAsync(reason, exception, ct)` — captures exception type; Kafka/NATS stamp `wt-dl-*` death headers) · A9 (`AddMeter("WoD.*")`). Suite: 15 pass / 1 skip; in-mem dead-letter test asserts exception capture. **Remaining: A3/A4 (conn recovery + publisher confirms) · A7/A8 (broker delay/TTL mapping + re-enqueue retry) → Wave 2.**
 
 Analysis-flagged; verify each against current code before fixing, but all cite concrete call sites.
 
@@ -48,7 +48,7 @@ Analysis-flagged; verify each against current code before fixing, but all cite c
 | A6 | **Dead-letter loses exception detail** | pipeline calls `DeadLetterAsync(ex.Message)`; `DeadLetterRecord.From` (captures type) is dead code; in-mem hard-codes `ExceptionType: null` | Can't triage a DLQ (no type/stack/attempt) | Widen `DeadLetterAsync(reason, exception)`; capture type+stack+attempt |
 | A7 | **Broker delay / TTL / priority silently ignored** | `NativeDelay=false` on all; `RabbitMqSendTransport` never sets `Priority`/`Expiration` despite broker support | `Delay`/`NotBeforeUtc`/`TimeToLive`/`Priority` honored **in-memory only** — a broker deploy loses scheduled/expiring/priority delivery | Map hints per adapter, or fail-loud where unsupported |
 | A8 | **In-proc `Task.Delay` retry blocks the consume loop** | resilience pipeline holds the message unsettled through the whole backoff | Blocks Kafka's synchronous consume loop entirely; pins a RabbitMQ prefetch slot → throughput cliff | Re-enqueue-with-delay (see B + delayed-retry) |
-| A9 | **SDK meters never collected** | `AddOpenTelemetryMetrics` has no `AddMeter("WoW.Two.*")` (tracing has `AddSource`) | Even the existing errors meter is uncollected; blocks all messaging metrics | One line: `AddMeter("WoW.Two.*")` |
+| A9 | **SDK meters never collected** | `AddOpenTelemetryMetrics` has no `AddMeter("WoD.*")` (tracing has `AddSource`) | Even the existing errors meter is uncollected; blocks all messaging metrics | One line: `AddMeter("WoD.*")` |
 
 ---
 
@@ -68,7 +68,7 @@ Each is a swappable port that (a) removes hard-coded behaviour and (b) unblocks 
 | **Concurrency pump** (`ConcurrencyLimit` + N-worker channel; per-key affinity) *(converged: 1+2+4)* | fully sequential consume (prefetch is a no-op) | throughput · ordered-parallel · batch consume · backpressure | M |
 | **`ITopologyProvider` + `IEndpointNameFormatter`** (per-type routing) *(converged: 1+5; handoff NEXT)* | `#` catch-all bind, hard-coded inline declares | per-type endpoints · publish/send separation · per-endpoint DLQ · delayed/retry topology · subscriptions · content/header routing | L |
 | **`ITransportCapabilities` expansion** (~12 flags) | 4-flag model | drives native-vs-emulated for sessions/FIFO · scheduling≠delay · producer-tx · priority · TTL · confirms · request-reply — prereq for richer adapters | S |
-| **`IMessagingMetricsService`** (`Meter "WoW.Two.Sdk.Messaging"`) | zero metrics | dashboards · health thresholds · kill-switch · idle-detection · lag | M |
+| **`IMessagingMetricsService`** (`Meter "WoD.Sdk.Messaging"`) | zero metrics | dashboards · health thresholds · kill-switch · idle-detection · lag | M |
 | **`IMessageSink` / observers** (`IReceive/Publish/ConsumeObserver`) | no interception hook | audit store · test harness · diagnostics · fault publishing | M |
 | **`IBusControl`** (Start/Stop/Pause/Resume) | host-lifecycle only | ops pause/resume · graceful drain w/ timeout · kill-switch · health-gated startup | M |
 | **`IRequestClient<TReq,TResp>`** (+ `ReplyTo` on envelope + correlation + timeout) *(converged: 1+4)* | `ConversationId` carried but inert | request/response · scatter-gather · correlated replies | L |

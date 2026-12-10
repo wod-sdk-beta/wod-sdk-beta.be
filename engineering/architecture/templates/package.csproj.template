@@ -11,7 +11,7 @@
 
   <PropertyGroup>
     <Description>{Description}</Description>
-    <PackageTags>wow-two; backend; beta; {AreaPath}</PackageTags>
+    <PackageTags>wod; backend; beta; {AreaPath}</PackageTags>
   </PropertyGroup>
 
   <ItemGroup>
@@ -22,7 +22,7 @@
     For packages that depend on a sibling wrapper, prefer ProjectReference during dev:
 
     <ItemGroup>
-      <ProjectReference Include="..\..\foundation\time\WoW.Two.Sdk.Beta.Be.Time.csproj" />
+      <ProjectReference Include="..\..\foundation\time\WoD.Sdk.Beta.Be.Time.csproj" />
     </ItemGroup>
   -->
 

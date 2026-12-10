@@ -25,7 +25,7 @@ work is also complete; its fresh verification is linked below.
 ## Execution
 
 - Finish SDK implementation and scoped checks; CI/release work follows the implementation sweep.
-- Rule owners live under `wow-two-ws/conventions/development/backend/dotnet/`; paths below are relative to it.
+- Rule owners live under `wod-ws/conventions/development/backend/dotnet/`; paths below are relative to it.
 - Recheck each row against current source and its owner. Historical counts are inventory leads.
 - Preserve row IDs. Highest naming ID is N114; only a distinct obligation earns N115.
   Historical N94–N98 duplicates require subject-qualified references; new work extends an existing row.
@@ -54,7 +54,7 @@ formatters exist; complete translation/i18n remains a later vector in `targets.m
 
 ### Release-dependent consumer adoption
 
-- [ ] When TranscriptForge is repinned from `WoW2.Sdk.Backend.Beta` `10.0.44-beta` to `WoW2.Sdk.Beta.Be`
+- [ ] When TranscriptForge is repinned from `WoW2.Sdk.Backend.Beta` `10.0.44-beta` to `WoD.Sdk.Beta.Be`
   at the published sweep version, add the new caption parser namespace in its fetcher and VTT tests, and run its
   consumer checks.
   Exact files/imports: [parser verification](../../../system/sessions/backend-beta-build/parser-conformance-verification.md#reference-inventory-and-adoption).

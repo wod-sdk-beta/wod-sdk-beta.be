@@ -4,7 +4,7 @@
 
 > Four generic backend blocks Wheelhouse built inline, extracted for every product (Wheelhouse v0.6 Adoption version,
 > owner 2026-10-26). Rows refer to Wheelhouse's inventory, `engineering/research/sdk-extraction-v0.6.md` in
-> `wow-two-platform.wheelhouse`.
+> `wod-platform.wheelhouse`.
 > Each block ships SDK code, tests and its area doc; Wheelhouse adopts in a later lane, then the listed consumers.
 
 ## Status

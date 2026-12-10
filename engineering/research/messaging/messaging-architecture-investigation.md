@@ -2,7 +2,7 @@
 
 *Last updated: 2026-07-08 · Status: **event-centric rename + first code shipped (green build)** — see Review log; broker/CAP adapters + outbox dispatcher pending*
 
-> Design of the SDK event-messaging layer (`WoW.Two.Sdk.Beta.Be.Messaging`). Pairs with the in-process `Mediator` (same handler ergonomics, different delivery guarantee) and the `Jobs` layer (outbox-as-job). Mirrors the format of `engineering/research/errors/errors-architecture-investigation.md`.
+> Design of the SDK event-messaging layer (`WoD.Sdk.Beta.Be.Messaging`). Pairs with the in-process `Mediator` (same handler ergonomics, different delivery guarantee) and the `Jobs` layer (outbox-as-job). Mirrors the format of `engineering/research/errors/errors-architecture-investigation.md`.
 >
 > **Scope:** `src/Messaging/` was empty; the platform `comms.infra` repo is a bare `.sln` — **no prior code, no app consumers yet** (greenfield, per the brief). 6 parallel agents deep-dived the .NET messaging ecosystem against primary sources (masstransit.io, docs.particular.net, wolverinefx.net, cap.dotnetcore.xyz, broker docs, OTel semconv, Polly/Aspire). `targets.md §3.5 / §2.23` already set the high-level verdicts (CAP=core, MassTransit=adapter-only, Stateless=saga lib, brokers=adapters); this doc turns those into a concrete clean-room **abstraction + ports + declarative saga API**, and records what was built.
 
@@ -19,7 +19,7 @@
 > - ✅ **Read/write repo split — built (non-enforcing).** Extracted `IWriteRepository<TEntity, in TId>`; `IRepository = IReadRepository + IWriteRepository` (union kept, back-compat). New: `AddEfWriteRepositories<TContext>()` (writes→EF, open) · `AddDapperReadRepository<TEntity,TId>()` (reads→Dapper, closed, read-only bind) · `AddCqrsRepository<TEntity,TId,TContext>()` (turnkey per entity). Additive — existing `AddEfRepositories`/`AddDapperRepository` untouched; apps opt in.
 > - ✅ **Outbox dispatcher + EF inbox — built.** `OutboxDispatcher<TContext>` (poll pending → resolve type → JSON-deserialize → typed-publish via cached compiled delegate `OutboxEventPublisher` → stamp `ProcessedOnUtc`) + `OutboxDispatcherHostedService<TContext>` + `AddEfOutboxDispatcher<TContext>()`. `EfInboxStore<TContext>` (`inbox_messages` PK-claim) + `ApplyInboxModel()` + `AddEfInbox<TContext>()`.
 > - ✅ **Granular event-infra registration.** Decomposed `AddInMemoryEventBus` into composable `AddInMemoryEventTransport` · `AddInMemoryReliability` · `AddEventHandlersFromAssemblies` (incremental, shared registry) + kept the batteries-included convenience.
-> - ✅ **OTel spans (built).** `WoW.Two.Messaging` `ActivitySource` — PRODUCER span on publish (injects W3C `traceparent`/`tracestate` into `EventEnvelopeModel.Headers`), CONSUMER span on process (extracts → parent). `AddOpenTelemetryTracing` now `AddSource("WoW.Two.*")` (wildcard, auto-collects all brand sources).
+> - ✅ **OTel spans (built).** `WoD.Messaging` `ActivitySource` — PRODUCER span on publish (injects W3C `traceparent`/`tracestate` into `EventEnvelopeModel.Headers`), CONSUMER span on process (extracts → parent). `AddOpenTelemetryTracing` now `AddSource("WoD.*")` (wildcard, auto-collects all brand sources).
 > - ✅ **Polly resilience (built).** Since `IRetryPolicy.NextDelay` is *stateless*, Polly plugs at an execution seam: `IEventResiliencePipeline` (owns the retry loop, throws when exhausted → dead-letter). Default = `IRetryPolicy`-backed (`DefaultEventResiliencePipeline`); `AddPollyEventResilience(…)` swaps in Polly (exp+jitter + optional breaker + timeout). Consumer refactored onto the seam. Polly.Core 8.4.2 is transitively compile-available (no new package ref).
 > - ✅ **Exactly-once inbox (built).** `IInboxStore` (best-effort, mark-then-crash window) → `IInboxProcessor.ProcessOnceAsync(id, handler)`: dedupe **and** run the handler in **one seam**. `EfInboxProcessor<TContext>` opens a tx, inserts the inbox row (PK-conflict ⇒ duplicate), runs the handler (its EF writes enlist), commits both — true exactly-once (handler fault → rollback → retry). Consumer resolves `IInboxProcessor` per-scope (shares the message's `TContext`/transaction with the handler's repos). `InMemoryInboxProcessor` = check + mark-on-success (retry-safe).
 > - ✅ **Multi-instance dispatch — contract established.** `IOutboxClaimStrategy.ClaimPendingAsync(context, batchSize)` seam; default `PollingOutboxClaimStrategy` (single-instance). The Postgres `FOR UPDATE SKIP LOCKED` impl is a drop-in `Replace` (spawned as a task).
@@ -62,7 +62,7 @@ One clean-room **MIT abstraction**, three layers, provider-swappable behind port
 | | Today |
 |---|---|
 | `src/Messaging/` | **empty** (this doc fills it) |
-| `wow-two-platform.comms.infra` | bare `Backbone.Comms.Infra.sln`, no source |
+| `wod-platform.comms.infra` | bare `Backbone.Comms.Infra.sln`, no source |
 | In-process dispatch | `Mediator` (`IRequest`/`INotification`/`IPipelineBehavior`) — **in-proc only, no delivery guarantee, no retry/DLQ/saga** |
 | Jobs | Hangfire (`src/Jobs/`) — `targets.md` wants "outbox-as-job wired when messaging is enabled" |
 | App consumers | **none** — greenfield, nothing to migrate or break |
@@ -211,11 +211,11 @@ Capability flags let the dispatch pipeline decide native-vs-emulated per broker.
 | Bus | `IMessageBus` | `PublishAsync` / `SendAsync` |
 | Context | `MessageContext<T>` | clone of `ConsumeContext<T>` ergonomics |
 | Envelope | `MessageEnvelope` | headers + correlation + delivery-count + schedule |
-| Registration | `AddInMemoryMessaging(...)` / `AddMessageHandlersFromAssemblies(...)` / `AddSaga<T>()` | no `WoWTwo` prefix (house rule) |
+| Registration | `AddInMemoryMessaging(...)` / `AddMessageHandlersFromAssemblies(...)` / `AddSaga<T>()` | no `Wod` prefix (house rule) |
 | Saga step | `ISagaStep` | `Execute` + `Compensate` |
 | Saga builder | `SagaBuilder` | fluent, itinerary-as-data |
-| DB schema (when persisted) | `wow_two_messaging.*` (outbox/inbox), snake_case | per `naming.md §DB` |
-| `ActivitySource` | `WoW.Two.Messaging` | brand-prefixed diagnostics (house rule) |
+| DB schema (when persisted) | `wod_messaging.*` (outbox/inbox), snake_case | per `naming.md §DB` |
+| `ActivitySource` | `WoD.Messaging` | brand-prefixed diagnostics (house rule) |
 
 ---
 
@@ -232,7 +232,7 @@ Capability flags let the dispatch pipeline decide native-vs-emulated per broker.
 | Polly-backed `IRetryPolicy` + circuit-breaker hook | adapter | NEXT |
 | OTel: PRODUCER/CONSUMER spans + `traceparent` inject/extract on envelope | wire to existing OTel | NEXT |
 | CAP outbox adapter (`Messaging.Cap`) behind `IOutbox`/`IMessagePublisher` + dashboard | adapter pkg | NEXT |
-| EF `SaveChanges`-interceptor outbox + inbox tables (`wow_two_messaging`) | adapter | NEXT |
+| EF `SaveChanges`-interceptor outbox + inbox tables (`wod_messaging`) | adapter | NEXT |
 | RabbitMQ adapter (DLX/DLQ native, confirms, prefetch) | adapter pkg | NEXT |
 | Health checks pre-wire (Xabaril RabbitMQ/Kafka/ASB) when a transport is enabled | wire | NEXT |
 | Kafka / Azure Service Bus / NATS adapters (capability flags + emulated DLQ where absent) | adapter pkgs | LATER |

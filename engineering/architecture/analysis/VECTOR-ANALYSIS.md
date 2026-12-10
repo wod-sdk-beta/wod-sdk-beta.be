@@ -2,7 +2,7 @@
 
 *Last updated: 2026-07-13*
 
-> **Purpose.** A ground-truth map of every capability **vector** in `WoW.Two.Sdk.Beta.Be`: what exists, how mature each component is, what to **improve** (existing but incomplete) vs **establish** (scaffold or entirely absent). Feeds the "choose and implement" decision that follows.
+> **Purpose.** A ground-truth map of every capability **vector** in `WoD.Sdk.Beta.Be`: what exists, how mature each component is, what to **improve** (existing but incomplete) vs **establish** (scaffold or entirely absent). Feeds the "choose and implement" decision that follows.
 >
 > **Method.** Six parallel analysis passes read the **actual `src/` code** (not the docs) on 2026-07-13 at `10.0.50-beta`. Where the shipped docs (`targets.md`, `README.md`, `CLAUDE.md`, `package-registry.md`) disagree with the code, **the code wins** and the drift is logged in Appendix A. Maturity is 0–5: **0** Scaffold (folders, no `.cs`) · **1** Skeleton (interfaces/options only) · **2** Partial · **3** Functional (main path) · **4** Solid · **5** Complete/saturated.
 >
@@ -95,7 +95,7 @@ Far past its stale docs (`README`/`CLAUDE` still say "planned"). Real transport-
 | audit | 4 | `AuditInterceptor` (CreatedAt/By, UpdatedAt/By via `TimeProvider`+accessor) |
 | soft-delete | **5** | Interceptor + global query filter, owned-type correct |
 | naming | 4 | snake_case + reversible enum converter over `Foundation.Naming` |
-| migrations-runner | **5** | Bespoke SQL migrator — advisory-lock, SHA-256 drift, orphan fail-closed, `wow-migrate` CLI; green in 3 apps. **Standout** |
+| migrations-runner | **5** | Bespoke SQL migrator — advisory-lock, SHA-256 drift, orphan fail-closed, `wod-migrate` CLI; green in 3 apps. **Standout** |
 | dapper | 4 | conventions + type handlers + CRUD repo |
 | multi-provider | 2–3 | **Postgres-only** full floor; SqlServer/Sqlite/Cosmos are thin builder presets |
 | bulk | 0–1 | No `EFCore.BulkExtensions`; `CreateRangeAsync` is change-tracked, not bulk-copy |
@@ -124,7 +124,7 @@ Far past its stale docs (`README`/`CLAUDE` still say "planned"). Real transport-
 - **Observability (3):** tracing/metrics/logging **4**; **health-checks = 1** (bare `AddHealthChecks()` passthrough, zero Xabaril providers); **logs not bridged to OTLP** (breaks the LOCKED Trace+Metrics+**Logs** triad; OTLP XML-doc even claims logs it doesn't wire); **redaction = 0**. Improve: real health-check providers, log→OTLP bridge, Serilog masking policy.
 - **Mediator (4–5):** core dispatch **5**, result-absorption **5** (exceeds its planning doc), 5 behaviors **4–5**. Improve: sync stale docs (`Send`→`SendAsync`, 2-generic→1-generic `AppResult`); parallel-publish for notifications; dogfood into products (delete their `Common/Mediator` copies).
 - **Testing ×3 (4):** real `WebApiTestHost` + 6 container fixtures + Respawn + `RelationalTestDb` provider-switch + migrator harness. **Bug: `VerifyDefaults` `traceId` scrubber replaces a string with itself (no-op) → snapshot instability.** Add SqlServer + Elasticsearch/LocalStack fixtures; BenchmarkDotNet perf harness.
-- **Codes (3):** QR render **4** (styled SVG + logo/emoji knockout + ECC auto-floor), barcode **2** (ZXing SVG, style ignored, no PNG). **Decision needed:** does a QR/barcode *domain* engine belong in an *infra* SDK, or in a dedicated `wow-two-sdk` domain package?
+- **Codes (3):** QR render **4** (styled SVG + logo/emoji knockout + ECC auto-floor), barcode **2** (ZXing SVG, style ignored, no PNG). **Decision needed:** does a QR/barcode *domain* engine belong in an *infra* SDK, or in a dedicated `wod-sdk` domain package?
 - **Jobs (2):** Hangfire wrapper works but **no `IJobScheduler` port** — "Jobs" ≈ "Hangfire"; Coravel/NCronJob/SqlServer/Redis empty. Establish the provider-neutral port first.
 - **Comms (2):** Email **3** (3 providers); **SMS 0, Push 0, templating 0, `Core` 0**. Establish SMS (Twilio) + Push (FCM/APNS) + FluentEmail templating + a unified channel port.
 - **Media (2):** Captions **~3–4** (solid own VTT parser w/ YouTube overlay dedup); vector is single-format. Improve: emit `CaptionTrack`; SRT/TTML deferred until a 2nd format is real.

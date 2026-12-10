@@ -32,7 +32,7 @@ Product evidence: [backend adoption](../../../../../ventures/10x-venture-forever
 
 - SDK source baseline: `b01f6b6`; CI released `10.0.56-beta` at `a7f98013abfc6b7fb4c1ea2bbc08b228297726ea`.
   The peeled remote tag matches the revision recorded by the workflow's pack and package-verification steps.
-- [Publish run](https://github.com/wow-two-sdk-beta/wow-two-sdk.backend.beta/actions/runs/35426464818):
+- [Publish run](https://github.com/wod-sdk-beta/wod-sdk.backend.beta/actions/runs/35426464818):
   build, tests, packing, NuGet push and release tag succeeded; the propagation check timed out.
 - All seven package URLs returned HTTP 200 during this sweep, including the new verifier's live run.
 - ForeverPin references runtime `10.0.45-beta` and testing `10.0.40-beta`.
@@ -44,7 +44,7 @@ Product evidence: [backend adoption](../../../../../ventures/10x-venture-forever
   optional-calendar-end and test-host corrections recorded below.
 
 Product file names below resolve under ForeverPin's `engineering/codebase/forever-pin.backend-services/`.
-SDK source paths resolve under `engineering/codebase/wow-two-sdk-beta-be/src/`.
+SDK source paths resolve under `engineering/codebase/wod-sdk-beta-be/src/`.
 
 ---
 
@@ -294,7 +294,7 @@ Further findings can extend these subjects; do not create a new discussion for a
 - `bash scripts/verify-published-packages.sh 10.0.56-beta 60 5`: all seven packages confirmed available.
 - `git diff --check`: passed for the CI change.
 - CI correction committed as `a645d1b`; release commit `66aceb2` carries `10.0.57-beta`.
-- [Publish run 35428036926](https://github.com/wow-two-sdk-beta/wow-two-sdk.backend.beta/actions/runs/35428036926)
+- [Publish run 35428036926](https://github.com/wod-sdk-beta/wod-sdk.backend.beta/actions/runs/35428036926)
   completed successfully, including the new bounded propagation check.
 
 ### SDK candidate — 2026-09-19
@@ -329,7 +329,7 @@ Further findings can extend these subjects; do not create a new discussion for a
   Static-form hits are the existing permitted factories; new behavior implementations use instance roles.
 - Breaking adoption requirements are recorded under A02.
 - Committed as `ba2a87e` (`feat: completed breaking SDK fixes for ForeverPin adoption`).
-- [Publish run 35442850653](https://github.com/wow-two-sdk-beta/wow-two-sdk.backend.beta/actions/runs/35442850653)
+- [Publish run 35442850653](https://github.com/wod-sdk-beta/wod-sdk.backend.beta/actions/runs/35442850653)
   reran the same seven suites on that commit: 552 passed, one Kafka skip. It released `10.0.58-beta`.
 - Deferred D01–D09 remain decisions, not partially implemented platform guarantees.
 
@@ -351,11 +351,11 @@ and its verification are recorded in the 2026-09-26 candidate section above.
 
 ### Source pointers
 
-- Error wrapping: [database mapping rule](../../codebase/wow-two-sdk-beta-be/src/Data/Errors/DbExceptionMappingRule.cs).
-- Format dispatch: [code renderer](../../codebase/wow-two-sdk-beta-be/src/Codes/Rendering/CodeRenderer.cs).
-- SVG attributes: [SVG renderer](../../codebase/wow-two-sdk-beta-be/src/Codes/Rendering/Svg/SvgRenderer.cs).
-- Guest trust: [current-user service](../../codebase/wow-two-sdk-beta-be/src/Identity/CurrentUser/CookieCurrentUserService.cs).
-- Stored profiles: [profile registration](../../codebase/wow-two-sdk-beta-be/src/Foundation/Serialization/StoredJsonOptionsProfileExtensions.cs).
+- Error wrapping: [database mapping rule](../../codebase/wod-sdk-beta-be/src/Data/Errors/DbExceptionMappingRule.cs).
+- Format dispatch: [code renderer](../../codebase/wod-sdk-beta-be/src/Codes/Rendering/CodeRenderer.cs).
+- SVG attributes: [SVG renderer](../../codebase/wod-sdk-beta-be/src/Codes/Rendering/Svg/SvgRenderer.cs).
+- Guest trust: [current-user service](../../codebase/wod-sdk-beta-be/src/Identity/CurrentUser/CookieCurrentUserService.cs).
+- Stored profiles: [profile registration](../../codebase/wod-sdk-beta-be/src/Foundation/Serialization/StoredJsonOptionsProfileExtensions.cs).
 - Product JSON tracking: [code mapping](../../../../../ventures/10x-venture-forever-pin/engineering/codebase/forever-pin.backend-services/ForeverPin.Persistence/Configurations/CodeEntityConfiguration.cs).
 - Update validation: [update validator](../../../../../ventures/10x-venture-forever-pin/engineering/codebase/forever-pin.backend-services/ForeverPin.Application/Codes/Core/Validators/CodeUpdateModelValidator.cs).
 - Preview bypass: [codes controller](../../../../../ventures/10x-venture-forever-pin/engineering/codebase/forever-pin.backend-services/ForeverPin.Api/Codes/Core/Controllers/CodesController.cs).

@@ -3,7 +3,7 @@
 *Last updated: 2026-07-19*
 
 > Source of truth for *what to build*: [`events-maturity-backlog.md`](../../research/messaging/events-maturity-backlog.md). This file = timeline + next batch.
-> Repo: `workbench/wow-two-sdk-beta/wow-two-sdk-beta.be`. Memory: `project_messaging_layer`.
+> Repo: `workbench/wod-sdk-beta/wod-sdk-beta.be`. Memory: `project_messaging_layer`.
 
 ## Restart prompt
 
@@ -13,8 +13,8 @@
 
 ```bash
 cd src; export MSBUILDDISABLENODEREUSE=1; ulimit -n 65535
-dotnet build WoW.Two.Sdk.Beta.Be.csproj -m:1                                    # 0 errors; 41 NuGet-advisory warns
-dotnet test Messaging.Tests/WoW.Two.Sdk.Beta.Be.Messaging.Tests.csproj -m:1     # Docker. 96 pass / 1 skip (Redis + Rabbit + Kafka + NATS + PG containers)
+dotnet build WoD.Sdk.Beta.Be.csproj -m:1                                    # 0 errors; 41 NuGet-advisory warns
+dotnet test Messaging.Tests/WoD.Sdk.Beta.Be.Messaging.Tests.csproj -m:1     # Docker. 96 pass / 1 skip (Redis + Rabbit + Kafka + NATS + PG containers)
 ```
 
 - warnings-as-errors: CS1591 (XML doc every **public** member) · IDE0005 (no unused usings) · CA2263 (AwesomeAssertions generic `Be<T>()`)
@@ -30,7 +30,7 @@ dotnet test Messaging.Tests/WoW.Two.Sdk.Beta.Be.Messaging.Tests.csproj -m:1     
 ## Timeline
 
 **B0 · 2026-07-10 — Wave 0 correctness**
-A1 unparseable→DLQ · A2 delivery-count · A5 outbox cap+prune · A6 `DeadLetterAsync(reason, ex, ct)` · A9 `AddMeter("WoW.Two.*")`.
+A1 unparseable→DLQ · A2 delivery-count · A5 outbox cap+prune · A6 `DeadLetterAsync(reason, ex, ct)` · A9 `AddMeter("WoD.*")`.
 
 **B1 · 2026-07-10 — Wave 1 seams**
 `IMessageSerializer` + `IMessageTypeResolver` (stable `FullName` token, AQN fallback — killed the `Type.GetType` silent drop) · `IConsumeFilter` ordered chain.
@@ -39,7 +39,7 @@ A1 unparseable→DLQ · A2 delivery-count · A5 outbox cap+prune · A6 `DeadLett
 - `MessagePump` — N workers, bounded per-worker channel, `MaxConcurrentMessages=1` default dispatches inline. Per-key ordering via FNV-1a on `PartitionKey`. `AddMessagingConcurrency(...)`.
 - `wt-partition-key` — key was lost entirely on RabbitMQ + NATS; ordering would have silently degraded on 2 of 3 brokers.
 - capabilities 4 → 13 flags, implemented honestly on all 4 adapters.
-- `IMessagingMetricsService` — meter `WoW.Two.Sdk.Messaging`; counters, duration histogram, in-flight gauge.
+- `IMessagingMetricsService` — meter `WoD.Sdk.Messaging`; counters, duration histogram, in-flight gauge.
 - outbox onto the serializer seam; rows carry `content_type`. **Schema:** `outbox_messages.content_type varchar(100) NOT NULL DEFAULT 'application/json'`.
 - `wt-` reserved namespace — caller headers could overwrite control headers, so forwarding a received envelope stamped the old type token onto a new body.
 - Kafka key no longer fabricated from `MessageId`.

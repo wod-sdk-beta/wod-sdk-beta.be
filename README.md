@@ -1,4 +1,4 @@
-# wow-two-sdk-beta.be
+# wod-sdk-beta.be
 
 > Beta-forever .NET 11 be sdk — wraps the .NET ecosystem behind opinionated, descriptively-named registration extensions (`AddJwtBearerAuthentication`, `AddOpenTelemetryTracing`, `AddPerIpSlidingWindowRateLimit`, …) so a `Program.cs` becomes 1–2 liners per concern instead of 100.
 
@@ -18,8 +18,8 @@
 | P5 | SaaS-shaped (tenancy + AI + flags) | planned |
 | P6 | heavy domain extensions | planned |
 
-Ships eight lockstep NuGets: the production mono library, the BCL-only kernel `WoW2.Sdk.Beta.Be.Abstractions`
-(Result, AppError, IEvent, ICurrentUserService), web-free data abstractions, the `wow-migrate` tool and four testing
+Ships eight lockstep NuGets: the production mono library, the BCL-only kernel `WoD.Sdk.Beta.Be.Abstractions`
+(Result, AppError, IEvent, ICurrentUserService), web-free data abstractions, the `wod-migrate` tool and four testing
 libraries. Area-by-area status and package IDs:
 [`engineering/architecture/package-registry.md`](./engineering/architecture/package-registry.md).
 
@@ -27,13 +27,13 @@ OAuth sign-in providers (16): Google, Microsoft, GitHub, Apple, Facebook, Linked
 
 ## Validation
 
-- [Foundation validation guide](./engineering/codebase/wow-two-sdk-beta-be/src/Foundation/Validation/validation.md) covers rule declaration, registration and field errors.
+- [Foundation validation guide](./engineering/codebase/wod-sdk-beta-be/src/Foundation/Validation/validation.md) covers rule declaration, registration and field errors.
 - [Validation and result design notes](./engineering/architecture/analysis/validation-and-result-pattern.md) record the design history.
 
 ## Quick start
 
 ```csharp
-using WoW.Two.Sdk.Beta.Be;
+using WoD.Sdk.Beta.Be;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -65,7 +65,7 @@ app.Run();
 ```
 
 Need per-concern control? Every piece `AddApiDefaults` wires is a public extension you can call
-directly — the expansion is listed in [`src/Meta/Meta.md`](./engineering/codebase/wow-two-sdk-beta-be/src/Meta/Meta.md).
+directly — the expansion is listed in [`src/Meta/Meta.md`](./engineering/codebase/wod-sdk-beta-be/src/Meta/Meta.md).
 
 ## Read these first
 
@@ -76,11 +76,11 @@ directly — the expansion is listed in [`src/Meta/Meta.md`](./engineering/codeb
 ## Build
 
 ```bash
-cd engineering/codebase/wow-two-sdk-beta-be/src
+cd engineering/codebase/wod-sdk-beta-be/src
 ulimit -n 65535          # macOS — avoid EMFILE
 export MSBUILDDISABLENODEREUSE=1
-dotnet restore WoW.Two.Sdk.Beta.Be.slnx -m:1
-dotnet build WoW.Two.Sdk.Beta.Be.slnx --no-restore -m:1
+dotnet restore WoD.Sdk.Beta.Be.slnx -m:1
+dotnet build WoD.Sdk.Beta.Be.slnx --no-restore -m:1
 ```
 
 ## Release

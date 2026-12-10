@@ -16,13 +16,13 @@
 ## Status
 
 - [x] W1 — inbound: `AddInboundWebhooks`, `RequireWebhookSignature`, 8 schemes; published Standard, GitHub and Slack
-  vectors pass; outbound-signed `wow2` deliveries validate; endpoint dedupe and retry proven
+  vectors pass; outbound-signed `wod` deliveries validate; endpoint dedupe and retry proven
 - [x] W2 — durable subscriptions: `EfWebhookSubscriptionRepository` over `webhook_subscriptions`, Data-Protection
   secrets, enable/disable, find/list/remove on the repository contract
 - [x] W3 — delivery log: `EfWebhookDeliveryRepository` over `webhook_deliveries` with kept bodies, history, purge and
   `WebhookRedeliveryService`; `X-Webhook-Id` now stays the same across retries
 - [ ] W4 — management API: map subscription CRUD, secret rotation and delivery history for a subscription owner
-- [x] W5 — outbound signature issuers: `wow2` and Standard Webhooks, per subscription or host-wide; the published
+- [x] W5 — outbound signature issuers: `wod` and Standard Webhooks, per subscription or host-wide; the published
   Standard example reproduces and round-trips through the inbound validator
 
 ---

@@ -20,7 +20,7 @@
 
 ## Rulings — 2026-10-21
 
-- The SDK store becomes an OpenID Connect provider through OpenIddict (Apache-2.0); the WoW2 Identity service
+- The SDK store becomes an OpenID Connect provider through OpenIddict (Apache-2.0); the WoD Identity service
   hosts these slices — [Identity spec](../../../../../../ideas/identity-service-spec.md).
 - One person per instance, many organizations; a membership carries one role per person per organization.
 - Roles and their permissions are configured per instance; the owner role always exists and an organization keeps

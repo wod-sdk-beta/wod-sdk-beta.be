@@ -1,18 +1,18 @@
-# wow-two-sdk-beta.be
+# wod-sdk-beta.be
 
 ## What is this
 
-The `WoW.Two.Sdk.Beta.Be.*` family — beta-forever .NET 11 be sdk aggregating wrappers around the entire .NET ecosystem (~10K+ packages reachable via composition). Same beta-forever philosophy as the UI lib: no CHANGELOG or PR gate; required checks run in the release workflow, and main pushes publish the family.
+The `WoD.Sdk.Beta.Be.*` family — beta-forever .NET 11 be sdk aggregating wrappers around the entire .NET ecosystem (~10K+ packages reachable via composition). Same beta-forever philosophy as the UI lib: no CHANGELOG or PR gate; required checks run in the release workflow, and main pushes publish the family.
 
 > **Beta-forever rules**: no CHANGELOG or PR gate; push directly to main and fix forward. CI tests, auto-bumps `11.y.z-beta`, verifies eight packages, publishes and records the release commit/tag.
 
-> **Structure (current): eight release projects.** `src/WoW.Two.Sdk.Beta.Be.csproj` compiles all production concerns. Separate projects ship the BCL-only kernel `WoW2.Sdk.Beta.Be.Abstractions` (`src/Abstractions/`: Result, AppError, IEvent, ICurrentUserService; core references it and forwards the moved types), data abstractions, the migration CLI and four testing libraries. Seven test suites are non-packable. Per-area folders are PascalCase and match namespace segments. Rationale + migration log + backlog: [`engineering/architecture/analysis/mono-lib-migration.md`](./engineering/architecture/analysis/mono-lib-migration.md).
+> **Structure (current): eight release projects.** `src/WoD.Sdk.Beta.Be.csproj` compiles all production concerns. Separate projects ship the BCL-only kernel `WoD.Sdk.Beta.Be.Abstractions` (`src/Abstractions/`: Result, AppError, IEvent, ICurrentUserService; core references it and forwards the moved types), data abstractions, the migration CLI and four testing libraries. Seven test suites are non-packable. Per-area folders are PascalCase and match namespace segments. Rationale + migration log + backlog: [`engineering/architecture/analysis/mono-lib-migration.md`](./engineering/architecture/analysis/mono-lib-migration.md).
 
 ## Source-of-truth docs
 
 - **[`engineering/architecture/analysis/philosophy/ideas.md`](./engineering/architecture/analysis/philosophy/ideas.md)** — encyclopedic catalog of every .NET tech / pattern / library / runtime API. **No verdicts** — pure inventory. Source of ideas; read when considering scope expansion.
 - **[`engineering/architecture/analysis/philosophy/targets.md`](./engineering/architecture/analysis/philosophy/targets.md)** — verdict per item: **DONE / NOW / NEXT / LATER / MAYBE / SKIP / LOCKED**. Mirrors `ideas.md`'s structure. Read when deciding what to ship next.
-- **[`engineering/architecture/package-layout.md`](./engineering/architecture/package-layout.md)** — SDK-internal architecture: repo + per-package shape, layering, package-id grammar, three-layer doc strategy. Code-style conventions (naming, documentation) are centralized in `wow-two-ws/conventions/`.
+- **[`engineering/architecture/package-layout.md`](./engineering/architecture/package-layout.md)** — SDK-internal architecture: repo + per-package shape, layering, package-id grammar, three-layer doc strategy. Code-style conventions (naming, documentation) are centralized in `wod-ws/conventions/`.
 - **[`engineering/architecture/package-registry.md`](./engineering/architecture/package-registry.md)** — per-area shipped-status lookup table.
 - **[`engineering/architecture/templates/`](./engineering/architecture/templates/)** — copy-paste templates for new packages (`csproj`, `Module.cs`, `Options.cs`, `standard.md`, `spec.md`, `Tests.cs`, `folder-doc.md` — the folder lead doc, copied to `{folder}.md`).
 - **[`engineering/planning/backlog.md`](./engineering/planning/backlog.md)** — every unbuilt item: the SDK's vectors, fixes and ecosystem adoption. Format follows `conventions/planning/version-track/`.
@@ -40,7 +40,7 @@ See [`targets.md` §6](./engineering/architecture/analysis/philosophy/targets.md
 Shell shape per [`sdk-structure.md`](../../../conventions/development/repo/structure/sdk-structure.md) — `engineering/` bears the docs, `engineering/codebase/{slug}/` bears the one code dir.
 
 ```
-wow-two-sdk-beta.be/
+wod-sdk-beta.be/
 ├── README.md · CLAUDE.md · .github/workflows/  ← entry docs + CI (root-pinned)
 └── engineering/
     ├── engineering.md
@@ -56,14 +56,14 @@ wow-two-sdk-beta.be/
     │       └── philosophy/             ← ideas.md + targets.md (source-of-truth)
     └── codebase/
         ├── codebase.md
-        └── wow-two-sdk-beta-be/        ← THE code dir — all `src/…` paths below are relative to here
+        └── wod-sdk-beta-be/        ← THE code dir — all `src/…` paths below are relative to here
             └── src/                    ← all csprojs + slnx + Directory.{Build,Packages}.props + .editorconfig
-                ├── Abstractions/               ← kernel WoW2.Sdk.Beta.Be.Abstractions (BCL-only; core references it)
+                ├── Abstractions/               ← kernel WoD.Sdk.Beta.Be.Abstractions (BCL-only; core references it)
                 ├── Properties/                 ← KernelTypeForwarders.cs — core forwards every type moved to the kernel
-                ├── Meta/                       ← WoW.Two.Sdk.Beta.Be meta-package
+                ├── Meta/                       ← WoD.Sdk.Beta.Be meta-package
                 ├── Foundation/                 ← P1 leaves (Time, Errors, Results, Validation, Naming, …)
                 ├── Observability/ Web/         ← P1
-                ├── Mediator/                   ← P2 (Identity lives in wow-two-sdk-beta.identity)
+                ├── Mediator/                   ← P2 (Identity lives in wod-sdk-beta.identity)
                 ├── Data/ Caching/ Http/        ← P3
                 ├── Messaging/ Jobs/ Comms/     ← P4
                 ├── Tenancy/ Ai/ FeatureFlags/  ← P5
@@ -73,7 +73,7 @@ wow-two-sdk-beta.be/
                 └── *.Tests/                    ← Architecture · Data · Foundation · Mediator · Messaging · Migrations · Web
 ```
 
-> **Path convention**: a bare `src/…` in any doc is **code-dir-relative** (`engineering/codebase/wow-two-sdk-beta-be/src/…`), matching the frontend SDK.
+> **Path convention**: a bare `src/…` in any doc is **code-dir-relative** (`engineering/codebase/wod-sdk-beta-be/src/…`), matching the frontend SDK.
 
 ## Per-package shape
 
@@ -88,7 +88,7 @@ src/<area>/<package>/
 └── <folder>.md                              ← folder lead doc (kebab folder name, e.g. `time.md`) — 1-screen quickstart + see-also. NOT `README.md` below the repo root
 ```
 
-**Naming**: package IDs use `WoW2.Sdk.Beta.Be[.*]`; namespaces use `WoW.Two.Sdk.Beta.Be.*`, but **method/class names do NOT have a `WowTwo` prefix** — they describe what they actually do (e.g. `AddJwtBearerAuthentication`, `AddOpenTelemetryTracing`, `UseOwaspSecureHeaders`, `JsonOptionsPresets`, `WebApiTestBase<T>`). Mirrors the older `Backbone.Language.Features.Serialization` package convention. Symbol-level naming is centralized in `wow-two-ws/conventions/development/backend/dotnet/core/lla/notation/naming/naming.md` (§Registration and extension-method naming); package-id grammar lives in [`engineering/architecture/package-layout.md`](./engineering/architecture/package-layout.md).
+**Naming**: package IDs and namespaces use `WoD.Sdk.Beta.Be[.*]`, but **method/class names do NOT have a `Wod` prefix** — they describe what they actually do (e.g. `AddJwtBearerAuthentication`, `AddOpenTelemetryTracing`, `UseOwaspSecureHeaders`, `JsonOptionsPresets`, `WebApiTestBase<T>`). Mirrors the older `Backbone.Language.Features.Serialization` package convention. Symbol-level naming is centralized in `wod-ws/conventions/development/backend/dotnet/core/lla/notation/naming/naming.md` (§Registration and extension-method naming); package-id grammar lives in [`engineering/architecture/package-layout.md`](./engineering/architecture/package-layout.md).
 
 Tiny adapter folders (e.g. each container engine) contain the implementation and folder lead doc `{folder}.md`. Standard/spec are reserved for packages where the API has non-trivial shape.
 
@@ -100,14 +100,14 @@ See [`engineering/architecture/package-layout.md`](./engineering/architecture/pa
 - Every csproj inherits `Directory.Build.props` — `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>`, `Nullable enable`, `<GenerateDocumentationFile>true</GenerateDocumentationFile>`, `MIT`, source-link, deterministic builds.
 - Foundation can NOT import domain packages. Domain packages can import any sibling domain. (Future: enforce via Roslyn analyzer.)
 - The kernel (`src/Abstractions/`) references nothing — no `FrameworkReference`, no `PackageReference`. Core references the kernel and never a domain repo's package. A type moved into the kernel keeps its namespace and gets a `[TypeForwardedTo]` line in `src/Properties/KernelTypeForwarders.cs`.
-- Solution file is `engineering/codebase/wow-two-sdk-beta-be/src/WoW.Two.Sdk.Beta.Be.slnx` (XML solution format).
+- Solution file is `engineering/codebase/wod-sdk-beta-be/src/WoD.Sdk.Beta.Be.slnx` (XML solution format).
 
 ## Build & test
 
 ```bash
-cd engineering/codebase/wow-two-sdk-beta-be/src
+cd engineering/codebase/wod-sdk-beta-be/src
 dotnet restore -m:1                                  # -m:1 avoids EMFILE on macOS
-dotnet build WoW.Two.Sdk.Beta.Be.slnx --no-restore -m:1
+dotnet build WoD.Sdk.Beta.Be.slnx --no-restore -m:1
 ```
 
 Use `-m:1` for `dotnet pack` as well, including `--no-build --no-restore` invocations: packing still evaluates project references.
@@ -117,17 +117,16 @@ Set `MSBUILDDISABLENODEREUSE=1` and `ulimit -n 65535` if you hit "too many open 
 
 ## Package naming
 
-Published IDs use the owned `WoW2.Sdk.Beta.Be[.*]` prefix; namespaces use
-`WoW.Two.Sdk.Beta.Be.*`. Package-id grammar lives in
+Published IDs and namespaces use `WoD.Sdk.Beta.Be[.*]`. Package-id grammar lives in
 [`engineering/architecture/package-layout.md`](./engineering/architecture/package-layout.md).
 
-Registration: descriptive method names without `WowTwo` prefix — `services.AddJwtBearerAuthentication(...)`, `services.AddPerIpSlidingWindowRateLimit()`, `services.AddOpenTelemetryTracing(...)`. The package name carries the brand; the method name carries the meaning. Full rule: `wow-two-ws/conventions/development/backend/dotnet/core/lla/notation/naming/naming.md` (§Registration and extension-method naming).
+Registration: descriptive method names without `Wod` prefix — `services.AddJwtBearerAuthentication(...)`, `services.AddPerIpSlidingWindowRateLimit()`, `services.AddOpenTelemetryTracing(...)`. The package name carries the brand; the method name carries the meaning. Full rule: `wod-ws/conventions/development/backend/dotnet/core/lla/notation/naming/naming.md` (§Registration and extension-method naming).
 
 ## Documentation strategy
 
 **Wrappers** ship docs (`spec.md`, `standard.md`, the folder lead doc `{folder}.md`, `Tests.cs` examples). **Underlying libs** are NOT documented by us — we link to their official docs.
 
-Three-layer strategy + cadence: [`engineering/architecture/package-layout.md`](./engineering/architecture/package-layout.md) §Doc strategy. Wrapper-doc format (`*.standard.md` / `*.spec.md` / xUnit-as-docs): `wow-two-ws/conventions/development/backend/dotnet/core/lla/notation/documentation/documentation.md` §Wrapper / package docs.
+Three-layer strategy + cadence: [`engineering/architecture/package-layout.md`](./engineering/architecture/package-layout.md) §Doc strategy. Wrapper-doc format (`*.standard.md` / `*.spec.md` / xUnit-as-docs): `wod-ws/conventions/development/backend/dotnet/core/lla/notation/documentation/documentation.md` §Wrapper / package docs.
 
 ## Working rules
 

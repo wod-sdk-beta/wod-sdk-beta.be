@@ -27,8 +27,8 @@ One paragraph: what the wrapper provides, why it exists.
 
 ### Diagnostics
 
-- The wrapper **MUST** define an `ActivitySource` named `WoW.Two.{AreaPath}` for any traceable operation.
-- The wrapper **MUST** define a `Meter` named `WoW.Two.{AreaPath}` for any metric it emits.
+- The wrapper **MUST** define an `ActivitySource` named `WoD.{AreaPath}` for any traceable operation.
+- The wrapper **MUST** define a `Meter` named `WoD.{AreaPath}` for any metric it emits.
 - The wrapper **SHOULD** emit logs through `ILogger<{ModuleName}>` only — never directly to a sink.
 
 ### Failure modes
