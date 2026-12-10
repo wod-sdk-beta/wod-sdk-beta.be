@@ -1,0 +1,32 @@
+using WoD.Sdk.Beta.Be.Codes.Models.Style;
+using WoD.Sdk.Beta.Be.Codes.Validators;
+using WoD.Sdk.Beta.Be.Codes.Rendering.Matrix;
+using WoD.Sdk.Beta.Be.Codes.Rendering.Raster;
+using WoD.Sdk.Beta.Be.Codes.Rendering.Svg;
+
+namespace WoD.Sdk.Beta.Be.Codes.Rendering;
+
+/// <summary>Renders QR images through the server-authoritative path — a matrix source produces the grid, <see cref="SvgRenderer"/> styles it to SVG, and <see cref="ISvgRasterizer"/> rasterizes that SVG to PNG.</summary>
+public sealed class QrCodeRenderer(
+    IQrMatrixGenerator matrixGenerator,
+    SvgRenderer emitter,
+    ISvgRasterizer rasterizer) : IQrCodeRenderer
+{
+    /// <inheritdoc />
+    public string RenderSvg(string payload, StyleSpec style)
+    {
+        style.ValidateForRendering();
+        if (string.IsNullOrEmpty(payload) || payload.Length > 8192)
+            throw CodeRenderValidationExtensions.Invalid("Payload", "Use a nonempty payload of at most 8192 characters.");
+        var normalized = StyleSpecMapper.Normalize(style);
+        var matrix = matrixGenerator.Generate(payload, normalized.EccLevel);
+        return emitter.Emit(matrix, normalized);
+    }
+
+    /// <inheritdoc />
+    public byte[] RenderPng(string payload, StyleSpec style)
+    {
+        var svg = RenderSvg(payload, style);
+        return rasterizer.ToPng(svg);
+    }
+}

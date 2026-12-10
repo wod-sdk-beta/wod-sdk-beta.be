@@ -1,0 +1,283 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    MONO-LIB (beta-forever).
+
+    One class library compiling every shipping concern under src/ (foundation, observability,
+    web, mediator, data, …) — divided by FOLDERS, not projects. The folder tree is
+    unchanged; only the per-concern .csproj boundaries were removed. Namespaces match their folder
+    path 1:1, including nested provider leaves (e.g. WoD.Sdk.Beta.Be.Comms.Email.MailKit
+    lives in src/Comms/Email/MailKit/, …Jobs.Hangfire.Postgres in src/Jobs/Hangfire/Postgres/).
+
+    Why: kill the create-csproj / wire-ProjectReference / build-graph / version-per-package cycle.
+    Push one package, iterate fast. We split back into granular packages when the surface is
+    mature and saturated. Cost accepted: this package's transitive closure is large (every DB
+    driver, OpenTelemetry, Serilog, etc.).
+
+    Test helpers (P0) ship in four separate Testing projects so xUnit / Testcontainers never leak
+    into a production reference. All four trees are excluded from this compile below.
+  -->
+
+  <PropertyGroup>
+    <PackageId>WoD.Sdk.Beta.Be</PackageId>
+    <Description>WoD be sdk (beta-forever mono-lib) — foundation, observability, web, mediator and data concerns in one package, divided by folders.</Description>
+    <PackageTags>wod; backend; beta; sdk; aspnet; mono</PackageTags>
+
+    <!-- Exclude the testing mono-lib tree, the BCL-only kernel tree (Abstractions/), the web-free Data/Abstractions project tree, the web-free
+         migrator CLI tree (its own Exe project), and any stray build artifacts from this compile.
+         Each is its own project (referenced/standalone); globbing them here too would double-compile their types.
+         Paths MUST match the on-disk casing (now all PascalCase: Testing, Data/Migrations/cli) — MSBuild globs
+         are case-sensitive on Linux CI, so a lowercase 'testing/**' or 'data/migrations/cli/**' silently fails to
+         exclude there and drags those projects' types into the mono-lib compile (CS0234/CS0246). macOS is
+         case-insensitive and hides this — keep PascalCase. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);Testing/**;Testing.Data/**;Testing.Integrations/**;Testing.Messaging/**;Architecture.Tests/**;Mediator.Tests/**;Migrations.Tests/**;Foundation.Tests/**;Web.Tests/**;Messaging.Tests/**;Data.Tests/**;Abstractions/**;Data/Abstractions/**;Data/Migrations/cli/**;**/obj/**;**/bin/**</DefaultItemExcludes>
+  </PropertyGroup>
+
+  <!-- web/*, mediator/authorization compile against the ASP.NET Core shared framework. -->
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <!-- The web-free data-contracts seam (IDbConnectionFactory, entity/repository interfaces). Referencing it
+       (not globbing it) keeps a single type identity so every consumer of IDbConnectionFactory still resolves. -->
+  <ItemGroup>
+    <ProjectReference Include="Data/Abstractions/WoD.Sdk.Beta.Be.Data.Abstractions.csproj" />
+  </ItemGroup>
+
+  <!-- The BCL-only kernel (Result, AppError, IEvent, ICurrentUserService). Its types kept their namespaces when they
+       moved out of this compile; Properties/KernelTypeForwarders.cs forwards each one so binaries built against an
+       older core keep binding. Core references the kernel and nothing from a domain repo. -->
+  <ItemGroup>
+    <ProjectReference Include="Abstractions/WoD.Sdk.Beta.Be.Abstractions.csproj" />
+  </ItemGroup>
+
+  <!--
+    The former "excluded pending ASP.NET reference-conflict fix" block is gone — all five CS1061s were
+    missing using directives, never a reference conflict: AddApple / AddGitHub / AddMicrosoftAccount live in
+    `Microsoft.Extensions.DependencyInjection`, AddRateLimiter / AddResponseCompression in
+    `Microsoft.AspNetCore.Builder`. Fixed in the five files; nothing is excluded anymore.
+  -->
+
+  <ItemGroup Label="Foundation / language">
+    <PackageReference Include="Ardalis.GuardClauses" />
+    <PackageReference Include="Ardalis.Result" />
+    <PackageReference Include="ErrorOr" />
+    <PackageReference Include="OneOf" />
+    <PackageReference Include="FluentValidation" />
+    <PackageReference Include="FluentValidation.DependencyInjectionExtensions" />
+    <PackageReference Include="Humanizer.Core" />
+    <PackageReference Include="NodaTime" />
+    <PackageReference Include="NodaTime.Serialization.SystemTextJson" />
+    <PackageReference Include="Cronos" />
+    <PackageReference Include="TimeZoneConverter" />
+    <PackageReference Include="StronglyTypedId" />
+    <PackageReference Include="Vogen" />
+    <PackageReference Include="FastCloner" />
+  </ItemGroup>
+
+  <!--
+    Microsoft.Extensions.* (DI, Options, Logging, Hosting, Configuration, Caching, HealthChecks) are
+    provided by the Microsoft.AspNetCore.App shared framework referenced above. Referencing them as
+    NuGet packages too splits type identity (e.g. two IServiceCollection), which breaks shared-framework
+    extension-method resolution (AddResponseCompression, AddRateLimiter, …). So they are intentionally NOT
+    listed here — the FrameworkReference supplies them.
+  -->
+
+  <ItemGroup Label="Web / ASP.NET Core">
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+    <PackageReference Include="Asp.Versioning.Http" />
+    <PackageReference Include="Asp.Versioning.Mvc.ApiExplorer" />
+    <PackageReference Include="Hellang.Middleware.ProblemDetails" />
+    <PackageReference Include="NetEscapades.AspNetCore.SecurityHeaders" />
+  </ItemGroup>
+
+  <!-- Realtime — SignalR/SSE/WebSockets conventions (src/Realtime/). SignalR + WebSockets + .NET 10 SSE
+       come from the Microsoft.AspNetCore.App shared framework; only the Redis backplane is an add-on package. -->
+  <ItemGroup Label="Realtime — SignalR Redis backplane">
+    <PackageReference Include="Microsoft.AspNetCore.SignalR.StackExchangeRedis" />
+  </ItemGroup>
+
+  <!-- Caching (src/Caching/) — HybridCache (L1+L2+tags+stampede) default + Redis L2 backend. HybridCache and
+       the Redis IDistributedCache are separate NuGets (not in the shared framework), so referencing them is safe. -->
+  <ItemGroup Label="Caching — HybridCache + Redis L2">
+    <PackageReference Include="Microsoft.Extensions.Caching.Hybrid" />
+    <PackageReference Include="Microsoft.Extensions.Caching.StackExchangeRedis" />
+    <PackageReference Include="StackExchange.Redis" />
+  </ItemGroup>
+
+  <!-- Caching/Postgres — the distributed_cache migration set, embedded under its own prefix so no host's default
+       `Migrations/` set reads it; AddPostgresDistributedCache registers it. -->
+  <ItemGroup Label="Caching — PostgreSQL distributed cache migration set">
+    <EmbeddedResource Include="Caching/Postgres/Migrations/**/*.sql">
+      <LogicalName>Caching/Postgres/Migrations/%(RecursiveDir)%(Filename)%(Extension)</LogicalName>
+    </EmbeddedResource>
+  </ItemGroup>
+
+  <!-- Feature flags (src/FeatureFlags/) — Microsoft.FeatureManagement default + OpenFeature vendor-neutral seam. -->
+  <ItemGroup Label="Feature flags">
+    <PackageReference Include="Microsoft.FeatureManagement.AspNetCore" />
+    <PackageReference Include="OpenFeature" />
+  </ItemGroup>
+
+  <!-- AI (src/Ai/) — Microsoft.Extensions.AI IChatClient/IEmbeddingGenerator seam + provider brokers.
+       Wave 1 (this set, compatible with the pinned M.E.AI 9.0.0-preview.9 / CompleteAsync API): Ollama + ML.Tokenizers.
+       Anthropic/OpenAI/Azure adapters target M.E.AI 9.3.0+ (GetResponseAsync) — they fold into a coordinated
+       M.E.AI-stack version bump (+ newer OllamaSharp), tracked separately. All MIT. -->
+  <ItemGroup Label="AI — Microsoft.Extensions.AI + provider brokers (wave 1)">
+    <PackageReference Include="Microsoft.Extensions.AI" />
+    <PackageReference Include="Microsoft.Extensions.AI.Abstractions" />
+    <PackageReference Include="ModelContextProtocol.AspNetCore" />
+    <PackageReference Include="OllamaSharp" />
+    <PackageReference Include="Microsoft.ML.Tokenizers" />
+  </ItemGroup>
+
+  <!-- Media — tabular document export (src/Media/Csv, src/Media/Excel). CsvHelper (MS-PL/Apache-2.0) + ClosedXML (MIT). -->
+  <ItemGroup Label="Media — CSV + Excel export">
+    <PackageReference Include="CsvHelper" />
+    <PackageReference Include="ClosedXML" />
+  </ItemGroup>
+
+  <!-- Media — PDF (src/Media/Pdf). PDFsharp (MIT) edits and writes; PdfPig (Apache-2.0) reads text. No natives. -->
+  <ItemGroup Label="Media — PDF">
+    <PackageReference Include="PDFsharp" />
+    <PackageReference Include="PdfPig" />
+  </ItemGroup>
+
+  <!-- Media — Markdown (src/Media/Markdown). Markdig (BSD-2-Clause) parses and renders; no natives. -->
+  <ItemGroup Label="Media — Markdown">
+    <PackageReference Include="Markdig" />
+  </ItemGroup>
+
+  <!-- Foundation — YAML (src/Foundation/Serialization/Yaml). YamlDotNet (MIT) reads hand-written files; no natives. -->
+  <ItemGroup Label="Foundation — YAML">
+    <PackageReference Include="YamlDotNet" />
+  </ItemGroup>
+
+  <!-- Media — Word (src/Media/Word). Open XML SDK (MIT), the version ClosedXML already brings; no natives. -->
+  <ItemGroup Label="Media — Word">
+    <PackageReference Include="DocumentFormat.OpenXml" />
+  </ItemGroup>
+
+  <ItemGroup Label="Http / outbound — Refit + Polly v8 resilience + header propagation">
+    <PackageReference Include="Microsoft.Extensions.Http.Resilience" />
+    <PackageReference Include="Microsoft.AspNetCore.HeaderPropagation" />
+    <PackageReference Include="Refit" />
+    <PackageReference Include="Refit.HttpClientFactory" />
+  </ItemGroup>
+
+  <ItemGroup Label="Comms — email">
+    <PackageReference Include="MailKit" />
+    <PackageReference Include="SendGrid" />
+    <PackageReference Include="AWSSDK.SimpleEmailV2" />
+    <PackageReference Include="AWSSDK.S3" />
+    <PackageReference Include="Azure.Storage.Blobs" />
+  </ItemGroup>
+
+  <!-- Hangfire is LGPL-3.0 — the one exception to the permissive-only rule, blessed by targets.md §6 (P4).
+       Revisit if/when the SDK distills to a non-beta lib. -->
+  <ItemGroup Label="Jobs — Hangfire">
+    <PackageReference Include="Hangfire.Core" />
+    <PackageReference Include="Hangfire.AspNetCore" />
+    <PackageReference Include="Hangfire.InMemory" />
+    <PackageReference Include="Hangfire.PostgreSql" />
+  </ItemGroup>
+
+  <ItemGroup Label="Messaging — broker adapters">
+    <PackageReference Include="RabbitMQ.Client" />
+    <PackageReference Include="Confluent.Kafka" />
+    <PackageReference Include="NATS.Client.JetStream" />
+    <!-- Direct, not transitive. AzureServiceBusTransport compiles against this; without the reference it resolved only
+         through AspNetCore.HealthChecks.AzureServiceBus, so a health-check bump or removal would break the adapter. -->
+    <PackageReference Include="Azure.Messaging.ServiceBus" />
+  </ItemGroup>
+
+  <ItemGroup Label="Messaging — serializers">
+    <PackageReference Include="MessagePack" />
+  </ItemGroup>
+
+  <ItemGroup Label="Data / EF Core / Dapper / migrations">
+    <PackageReference Include="Dapper" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Cosmos" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
+    <PackageReference Include="Microsoft.Data.Sqlite" />
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
+    <PackageReference Include="EFCore.BulkExtensions" />
+    <PackageReference Include="EFCore.NamingConventions" />
+    <PackageReference Include="EntityFrameworkCore.Projectables" />
+    <PackageReference Include="EntityFrameworkCore.Triggered" />
+    <PackageReference Include="dbup-core" />
+    <PackageReference Include="dbup-mysql" />
+    <PackageReference Include="dbup-postgresql" />
+    <PackageReference Include="dbup-sqlite" />
+    <PackageReference Include="dbup-sqlserver" />
+    <!-- The migrate verb tree (Data/Migrations/Commands/) an image answers as `app migrate <verb>`; wod-migrate compiles the same tree. -->
+    <PackageReference Include="System.CommandLine" />
+  </ItemGroup>
+
+  <ItemGroup Label="Observability — OpenTelemetry / Serilog / Datadog / Azure Monitor">
+    <PackageReference Include="OpenTelemetry" />
+    <PackageReference Include="OpenTelemetry.Api" />
+    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
+    <PackageReference Include="OpenTelemetry.Exporter.Prometheus.AspNetCore" />
+    <PackageReference Include="OpenTelemetry.Extensions.Hosting" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.EntityFrameworkCore" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.GrpcNetClient" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.Http" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.Process" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.Runtime" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.SqlClient" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.StackExchangeRedis" />
+    <PackageReference Include="Azure.Monitor.OpenTelemetry.AspNetCore" />
+    <PackageReference Include="Datadog.Trace" />
+    <PackageReference Include="Serilog" />
+    <PackageReference Include="Serilog.AspNetCore" />
+    <PackageReference Include="Serilog.Enrichers.Environment" />
+    <PackageReference Include="Serilog.Enrichers.Process" />
+    <PackageReference Include="Serilog.Enrichers.Thread" />
+    <PackageReference Include="Serilog.Settings.Configuration" />
+    <PackageReference Include="Serilog.Sinks.Async" />
+    <PackageReference Include="Serilog.Sinks.Console" />
+    <PackageReference Include="Serilog.Sinks.File" />
+    <PackageReference Include="Destructurama.Attributed" />
+  </ItemGroup>
+
+  <!-- Codes — QR / barcode / SVG raster engine (src/Codes/). Svg.Skia drags SkiaSharp 3.119.2 transitively;
+       SkiaSharp.NativeAssets.Linux ships libSkiaSharp.so into any Linux publish (Docker also needs libfontconfig1).
+       Accepted into the core mono-lib's closure per v0.6 decision (smart-qr extraction). -->
+  <ItemGroup Label="Codes — QR / barcode / SVG raster">
+    <PackageReference Include="QRCoder" />
+    <PackageReference Include="ZXing.Net" />
+    <PackageReference Include="Svg.Skia" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux" />
+  </ItemGroup>
+
+  <!-- Geo IP location (src/Geo/IpLocation/) — MaxMind.Db (Apache-2.0) reads MMDB files: free DB-IP Lite (CC BY 4.0)
+       today, GeoLite2 or paid GeoIP2 later. The database file is never packaged; products provision or download it. -->
+  <ItemGroup Label="Geo — IP location">
+    <PackageReference Include="MaxMind.Db" />
+  </ItemGroup>
+
+  <ItemGroup Label="Health checks">
+    <PackageReference Include="AspNetCore.HealthChecks.Aws.S3" />
+    <PackageReference Include="AspNetCore.HealthChecks.Aws.Sqs" />
+    <PackageReference Include="AspNetCore.HealthChecks.AzureServiceBus" />
+    <PackageReference Include="AspNetCore.HealthChecks.Elasticsearch" />
+    <PackageReference Include="AspNetCore.HealthChecks.Kafka" />
+    <PackageReference Include="AspNetCore.HealthChecks.MongoDb" />
+    <PackageReference Include="AspNetCore.HealthChecks.MySql" />
+    <PackageReference Include="AspNetCore.HealthChecks.Network" />
+    <PackageReference Include="AspNetCore.HealthChecks.Npgsql" />
+    <PackageReference Include="AspNetCore.HealthChecks.RabbitMQ" />
+    <PackageReference Include="AspNetCore.HealthChecks.Redis" />
+    <PackageReference Include="AspNetCore.HealthChecks.SqlServer" />
+    <PackageReference Include="AspNetCore.HealthChecks.UI" />
+    <PackageReference Include="AspNetCore.HealthChecks.UI.Client" />
+    <PackageReference Include="AspNetCore.HealthChecks.UI.InMemory.Storage" />
+    <PackageReference Include="AspNetCore.HealthChecks.Uris" />
+  </ItemGroup>
+
+</Project>

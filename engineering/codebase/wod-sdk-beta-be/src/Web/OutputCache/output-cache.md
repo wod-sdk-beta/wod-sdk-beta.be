@@ -1,0 +1,20 @@
+# WoD.Sdk.Beta.Be.Web.OutputCache
+
+> `Microsoft.AspNetCore.OutputCaching` wiring with a default 60s policy.
+
+## Install
+
+```
+dotnet add package WoD.Sdk.Beta.Be.Web.OutputCache
+```
+
+## Usage
+
+```csharp
+builder.Services.AddDefaultOutputCache();
+
+var app = builder.Build();
+app.UseOutputCache();
+
+app.MapGet("/expensive", () => Compute()).CacheOutput(OutputCacheServiceCollectionExtensions.DefaultPolicyName);
+```

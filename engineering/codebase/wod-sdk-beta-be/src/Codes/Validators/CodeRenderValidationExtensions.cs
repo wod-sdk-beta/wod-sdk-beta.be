@@ -1,0 +1,17 @@
+using WoD.Sdk.Beta.Be.Codes.Models;
+using WoD.Sdk.Beta.Be.Codes.Models.Style;
+using WoD.Sdk.Beta.Be.Foundation.Validation;
+
+namespace WoD.Sdk.Beta.Be.Codes.Validators;
+
+internal static class CodeRenderValidationExtensions
+{
+    private static readonly FluentValidationAdapter<StyleSpec> StyleValidator = new FluentValidationAdapter<StyleSpec>([new StyleSpecValidator()]);
+    private static readonly FluentValidationAdapter<CodeRenderRequest> RequestValidator = new FluentValidationAdapter<CodeRenderRequest>([new CodeRenderRequestValidator()]);
+
+    internal static void ValidateForRendering(this StyleSpec style) => StyleValidator.ValidateAndThrow(style);
+    internal static void ValidateForRendering(this CodeRenderRequest request) => RequestValidator.ValidateAndThrow(request);
+
+    internal static ValidationException Invalid(string property, string message) => new(ValidationError.From(
+        [new FieldError { Property = property, Message = message, Code = "CodeRenderingInput" }]));
+}

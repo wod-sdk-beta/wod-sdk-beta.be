@@ -4,7 +4,7 @@ name: publish
 # tests and verifies its packages, publishes to nuget.org, then pushes that commit and tag.
 #
 # Every `run:` step below executes from the code dir — `defaults.run.working-directory:
-# engineering/codebase/wow-two-sdk-beta-be` (per conventions/development/repo/structure/
+# engineering/codebase/wod-sdk-beta-be` (per conventions/development/repo/structure/
 # sdk-structure.md). So every `src/...` path here is code-dir-relative, not repo-root-relative.
 #
 # Version is the source of truth in src/Directory.Build.props — format {x}.{y}.{z}-beta:
@@ -43,7 +43,7 @@ jobs:
       revision: ${{ steps.bump.outputs.revision }}
     defaults:
       run:
-        working-directory: engineering/codebase/wow-two-sdk-beta-be
+        working-directory: engineering/codebase/wod-sdk-beta-be
     steps:
       - uses: actions/checkout@v7
         with:
@@ -51,7 +51,7 @@ jobs:
 
       - uses: actions/setup-dotnet@v6
         with:
-          global-json-file: engineering/codebase/wow-two-sdk-beta-be/global.json
+          global-json-file: engineering/codebase/wod-sdk-beta-be/global.json
 
       - name: Bump version ({x}.{y}.{z}-beta)
         id: bump
@@ -75,13 +75,13 @@ jobs:
           echo "::notice::Releasing $VERSION (was $CUR)"
 
       - name: Restore
-        run: dotnet restore src/WoW.Two.Sdk.Beta.Be.slnx -m:1
+        run: dotnet restore src/WoD.Sdk.Beta.Be.slnx -m:1
 
       - name: Test publication verifier
         run: python3 scripts/test-verify-published-packages.py
 
       - name: Build release projects
-        run: dotnet build src/WoW.Two.Sdk.Beta.Be.slnx -c Release --no-restore -m:1
+        run: dotnet build src/WoD.Sdk.Beta.Be.slnx -c Release --no-restore -m:1
 
       - name: Prepare messaging and database test images
         run: |
@@ -92,19 +92,19 @@ jobs:
           docker pull postgres:18-alpine
 
       - name: Test release revision
-        run: dotnet test src/WoW.Two.Sdk.Beta.Be.slnx -c Release --no-build --no-restore -m:1
+        run: dotnet test src/WoD.Sdk.Beta.Be.slnx -c Release --no-build --no-restore -m:1
 
       - name: Pack         # version from Directory.Build.props (just bumped). Pack the 8 published projects:
         run: |
-          # mono-lib + the BCL-only kernel Abstractions and Data.Abstractions (both the mono-lib's nuspec dependencies) + the wow-migrate CLI tool + the Testing helper lib + the Testing.Data data-tier helper lib + the Testing.Integrations integration-client doubles + the Testing.Messaging harness (all referenced by app test projects).
-          dotnet pack src/WoW.Two.Sdk.Beta.Be.csproj -c Release --no-build --no-restore -m:1 -p:ContinuousIntegrationBuild=true -p:RepositoryCommit=${{ steps.bump.outputs.revision }} -o artifacts
-          dotnet pack src/Abstractions/WoW.Two.Sdk.Beta.Be.Abstractions.csproj -c Release --no-build --no-restore -m:1 -p:ContinuousIntegrationBuild=true -p:RepositoryCommit=${{ steps.bump.outputs.revision }} -o artifacts
-          dotnet pack src/Data/Abstractions/WoW.Two.Sdk.Beta.Be.Data.Abstractions.csproj -c Release --no-build --no-restore -m:1 -p:ContinuousIntegrationBuild=true -p:RepositoryCommit=${{ steps.bump.outputs.revision }} -o artifacts
-          dotnet pack src/Data/Migrations/cli/WoW.Two.Sdk.Beta.Be.Data.Migrations.Cli.csproj -c Release --no-build --no-restore -m:1 -p:ContinuousIntegrationBuild=true -p:RepositoryCommit=${{ steps.bump.outputs.revision }} -o artifacts
-          dotnet pack src/Testing/WoW.Two.Sdk.Beta.Be.Testing.csproj -c Release --no-build --no-restore -m:1 -p:ContinuousIntegrationBuild=true -p:RepositoryCommit=${{ steps.bump.outputs.revision }} -o artifacts
-          dotnet pack src/Testing.Data/WoW.Two.Sdk.Beta.Be.Testing.Data.csproj -c Release --no-build --no-restore -m:1 -p:ContinuousIntegrationBuild=true -p:RepositoryCommit=${{ steps.bump.outputs.revision }} -o artifacts
-          dotnet pack src/Testing.Integrations/WoW.Two.Sdk.Beta.Be.Testing.Integrations.csproj -c Release --no-build --no-restore -m:1 -p:ContinuousIntegrationBuild=true -p:RepositoryCommit=${{ steps.bump.outputs.revision }} -o artifacts
-          dotnet pack src/Testing.Messaging/WoW.Two.Sdk.Beta.Be.Testing.Messaging.csproj -c Release --no-build --no-restore -m:1 -p:ContinuousIntegrationBuild=true -p:RepositoryCommit=${{ steps.bump.outputs.revision }} -o artifacts
+          # mono-lib + the BCL-only kernel Abstractions and Data.Abstractions (both the mono-lib's nuspec dependencies) + the wod-migrate CLI tool + the Testing helper lib + the Testing.Data data-tier helper lib + the Testing.Integrations integration-client doubles + the Testing.Messaging harness (all referenced by app test projects).
+          dotnet pack src/WoD.Sdk.Beta.Be.csproj -c Release --no-build --no-restore -m:1 -p:ContinuousIntegrationBuild=true -p:RepositoryCommit=${{ steps.bump.outputs.revision }} -o artifacts
+          dotnet pack src/Abstractions/WoD.Sdk.Beta.Be.Abstractions.csproj -c Release --no-build --no-restore -m:1 -p:ContinuousIntegrationBuild=true -p:RepositoryCommit=${{ steps.bump.outputs.revision }} -o artifacts
+          dotnet pack src/Data/Abstractions/WoD.Sdk.Beta.Be.Data.Abstractions.csproj -c Release --no-build --no-restore -m:1 -p:ContinuousIntegrationBuild=true -p:RepositoryCommit=${{ steps.bump.outputs.revision }} -o artifacts
+          dotnet pack src/Data/Migrations/cli/WoD.Sdk.Beta.Be.Data.Migrations.Cli.csproj -c Release --no-build --no-restore -m:1 -p:ContinuousIntegrationBuild=true -p:RepositoryCommit=${{ steps.bump.outputs.revision }} -o artifacts
+          dotnet pack src/Testing/WoD.Sdk.Beta.Be.Testing.csproj -c Release --no-build --no-restore -m:1 -p:ContinuousIntegrationBuild=true -p:RepositoryCommit=${{ steps.bump.outputs.revision }} -o artifacts
+          dotnet pack src/Testing.Data/WoD.Sdk.Beta.Be.Testing.Data.csproj -c Release --no-build --no-restore -m:1 -p:ContinuousIntegrationBuild=true -p:RepositoryCommit=${{ steps.bump.outputs.revision }} -o artifacts
+          dotnet pack src/Testing.Integrations/WoD.Sdk.Beta.Be.Testing.Integrations.csproj -c Release --no-build --no-restore -m:1 -p:ContinuousIntegrationBuild=true -p:RepositoryCommit=${{ steps.bump.outputs.revision }} -o artifacts
+          dotnet pack src/Testing.Messaging/WoD.Sdk.Beta.Be.Testing.Messaging.csproj -c Release --no-build --no-restore -m:1 -p:ContinuousIntegrationBuild=true -p:RepositoryCommit=${{ steps.bump.outputs.revision }} -o artifacts
 
       - name: Verify release packages
         run: bash scripts/verify-release-packages.sh artifacts "${{ steps.bump.outputs.version }}" "${{ steps.bump.outputs.revision }}"
@@ -113,7 +113,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: packages-${{ steps.bump.outputs.version }}
-          path: engineering/codebase/wow-two-sdk-beta-be/artifacts
+          path: engineering/codebase/wod-sdk-beta-be/artifacts
           if-no-files-found: error
 
       - name: Authenticate to NuGet (Trusted Publishing)   # OIDC → short-lived API key, no stored secret
@@ -154,13 +154,13 @@ jobs:
     timeout-minutes: 10
     defaults:
       run:
-        working-directory: engineering/codebase/wow-two-sdk-beta-be
+        working-directory: engineering/codebase/wod-sdk-beta-be
     steps:
       - uses: actions/checkout@v7
 
       - uses: actions/setup-dotnet@v6
         with:
-          global-json-file: engineering/codebase/wow-two-sdk-beta-be/global.json
+          global-json-file: engineering/codebase/wod-sdk-beta-be/global.json
 
       - name: Authenticate to NuGet (Trusted Publishing)   # the policy carries the unlist scope
         uses: NuGet/login@v1

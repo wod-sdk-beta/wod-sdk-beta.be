@@ -1,0 +1,29 @@
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using WoD.Sdk.Beta.Be.Foundation.Errors;
+using WoD.Sdk.Beta.Be.Foundation.Validation;
+using WoD.Sdk.Beta.Be.Foundation.Validation.Trackers;
+using WoD.Sdk.Beta.Be.Web.ErrorTranslation;
+
+namespace WoD.Sdk.Beta.Be.Web.ErrorMapping;
+
+/// <summary>Provides registration for the error-to-HTTP-status mapping seam.</summary>
+public static class ErrorMappingServiceCollectionExtensions
+{
+    /// <summary>Registers the default <see cref="IErrorHttpStatusCodeMapper"/>, <see cref="IErrorMessageMapper"/> and <see cref="IFieldErrorMessageMapper"/>; apps register their own first to override.</summary>
+    /// <remarks>Also registers the scoped <see cref="IValidationAdvisoryTracker"/> and <see cref="IValidationAdvisoryMapper"/> that return warnings with a success.</remarks>
+    /// <param name="services">The service collection to configure.</param>
+    public static IServiceCollection AddErrorHttpStatusMapping(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+
+        services.AddErrorTranslation();
+        services.TryAddSingleton<IErrorHttpStatusCodeMapper, ErrorHttpStatusCodeMapper>();
+        services.TryAddSingleton<IErrorMessageMapper, ErrorMessageMapper>();
+        services.TryAddSingleton<IFieldErrorMessageMapper, FieldErrorMessageMapper>();
+        services.TryAddScoped<IValidationAdvisoryTracker, ValidationAdvisoryTracker>();
+        services.TryAddScoped<IValidationAdvisoryMapper, ValidationAdvisoryMapper>();
+
+        return services;
+    }
+}

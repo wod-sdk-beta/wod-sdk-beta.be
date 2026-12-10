@@ -1,0 +1,17 @@
+# WoD.Sdk.Beta.Be.Testing.Containers.MongoDb
+
+> MongoDB Testcontainers fixture.
+
+## Install
+
+```
+dotnet add package WoD.Sdk.Beta.Be.Testing.Containers.MongoDb
+```
+
+## Usage
+
+```csharp
+private readonly MongoDbFixture _mongo = new();
+
+// Pass _mongo.ConnectionString to MongoDB.Driver
+```

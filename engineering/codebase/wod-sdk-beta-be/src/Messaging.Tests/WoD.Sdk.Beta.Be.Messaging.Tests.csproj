@@ -1,0 +1,52 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    MESSAGING TESTS (beta-forever exception, like Mediator.Tests / Migrations.Tests).
+    In-memory: round-trip, dedupe, dead-letter (no Docker). RabbitMQ: Testcontainers round-trip + native-DLQ
+    (needs Docker). References the core mono-lib + matches its FrameworkReference so Microsoft.Extensions.*
+    resolve from the shared framework.
+  -->
+
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);CA1707;CA2007;CA1062;CA1052;CA1819;CA1515;xUnit1041</WarningsNotAsErrors>
+    <DefaultItemExcludes>$(DefaultItemExcludes);**/obj/**;**/bin/**</DefaultItemExcludes>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+    <PackageReference Include="AwesomeAssertions" />
+    <!-- Drives IRequestClient's response timeout and the saga's scheduled timeout without a real wait. -->
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
+    <PackageReference Include="Testcontainers.RabbitMq" />
+    <PackageReference Include="Testcontainers.Kafka" />
+    <PackageReference Include="Testcontainers.PostgreSql" />
+    <PackageReference Include="Testcontainers.Redis" />
+    <PackageReference Include="Testcontainers" />
+    <PackageReference Include="RabbitMQ.Client" />
+    <PackageReference Include="Confluent.Kafka" />
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
+    <!-- Webhook persistence tests run the EF store on in-memory SQLite. -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
+    <PackageReference Include="NATS.Client.JetStream" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../WoD.Sdk.Beta.Be.csproj" />
+    <!-- The consumer-facing harness under test here as well as used by it: MessagingTestHarness + MessagingRecorder. -->
+    <ProjectReference Include="../Testing.Messaging/WoD.Sdk.Beta.Be.Testing.Messaging.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+</Project>

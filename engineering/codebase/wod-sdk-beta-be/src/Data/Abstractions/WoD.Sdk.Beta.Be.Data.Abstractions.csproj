@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    DATA ABSTRACTIONS (beta-forever) — the one WEB-FREE seam.
+
+    A BCL-only contracts package so a `dotnet tool` CLI (e.g. smart-qr-migrate) can depend on the
+    SDK's data seam WITHOUT dragging in the ASP.NET Core shared framework. The core mono-lib
+    (WoD.Sdk.Beta.Be.csproj) carries `<FrameworkReference Include="Microsoft.AspNetCore.App"/>`,
+    so anything referencing it inherits ASP.NET. This project deliberately does NOT.
+
+    Holds: entity/repository interfaces (IEntity, IEntityWithId, IRepository, IHasTableName, …) and the
+    Dapper connection seam (IDbConnectionFactory, DataSourceConnectionFactory) moved out of Data/Dapper.
+    The connection-factory types KEEP namespace WoD.Sdk.Beta.Be.Data.Dapper so the migrator
+    engine and existing consumers' `using` lines do not churn — only the assembly boundary moved.
+
+    Dependencies: BCL and the WoD.Sdk.Beta.Be.Abstractions kernel for the shared identifier contract.
+    Inherits Directory.Build.props and central package management.
+  -->
+
+  <PropertyGroup>
+    <PackageId>WoD.Sdk.Beta.Be.Data.Abstractions</PackageId>
+    <Description>WoD be sdk data abstractions (beta-forever) — BCL-only entity/repository contracts and the Dapper connection seam (IDbConnectionFactory). Web-free so CLI tools can consume it without ASP.NET.</Description>
+    <PackageTags>wod; backend; beta; sdk; data; abstractions; dapper</PackageTags>
+
+    <DefaultItemExcludes>$(DefaultItemExcludes);**/obj/**;**/bin/**</DefaultItemExcludes>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\Abstractions\WoD.Sdk.Beta.Be.Abstractions.csproj" />
+  </ItemGroup>
+
+</Project>

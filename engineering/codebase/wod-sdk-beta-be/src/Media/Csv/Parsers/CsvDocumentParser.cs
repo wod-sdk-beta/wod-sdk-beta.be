@@ -1,0 +1,26 @@
+using System.Globalization;
+using System.Runtime.CompilerServices;
+using CsvHelper;
+using WoD.Sdk.Beta.Be.Media.Tabular;
+using WoD.Sdk.Beta.Be.Media.Tabular.Parsers;
+
+namespace WoD.Sdk.Beta.Be.Media.Csv.Parsers;
+
+/// <summary>Parses CSV streams into header-mapped records through CsvHelper with invariant culture.</summary>
+public sealed class CsvDocumentParser : ICsvParser, ITabularParser
+{
+    /// <inheritdoc />
+    public TabularFormat Format => TabularFormat.Csv;
+
+    /// <inheritdoc />
+    public async IAsyncEnumerable<T> ReadAsync<T>(Stream source, [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+
+        using var reader = new StreamReader(source, leaveOpen: true);
+        using var csv = new CsvReader(reader, CultureInfo.InvariantCulture, leaveOpen: true);
+
+        await foreach (var record in csv.GetRecordsAsync<T>(cancellationToken))
+            yield return record;
+    }
+}
