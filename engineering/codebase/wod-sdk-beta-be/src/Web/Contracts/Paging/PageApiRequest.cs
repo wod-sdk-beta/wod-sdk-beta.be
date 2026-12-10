@@ -11,7 +11,9 @@ public sealed record PageApiRequest : IIndexedPagination
     /// <summary>Gets the rows per page; absent takes the default, and it is clamped to the maximum.</summary>
     public int? PageSize { get; init; }
 
+    /// <inheritdoc />
     int IIndexedPagination.PageIndex => Math.Max(PageNumber ?? 1, 1) - 1;
 
+    /// <inheritdoc />
     int? IIndexedPagination.RequestedPageSize => PageSize;
 }
