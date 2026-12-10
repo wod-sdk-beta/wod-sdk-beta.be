@@ -1,7 +1,7 @@
 namespace WoD.Sdk.Beta.Be.Testing.Auth;
 
 /// <summary>
-/// Holds the SDK's canonical <c>wt:*</c> claim types, mirrored here so the test-auth handler can stamp them without the
+/// Holds the SDK's canonical <c>wod:*</c> claim types, mirrored here so the test-auth handler can stamp them without the
 /// Testing package referencing the core lib (it is deliberately self-contained).
 /// </summary>
 /// <remarks>
@@ -11,20 +11,20 @@ namespace WoD.Sdk.Beta.Be.Testing.Auth;
 public static class TestClaimTypeConstants
 {
     /// <summary>Holds auth scheme that signed the user in (e.g. <c>"GitHub"</c>). Mirrors <c>NormalizedClaimTypeConstants.Provider</c>.</summary>
-    public const string Provider = "wt:provider";
+    public const string Provider = "wod:provider";
 
     /// <summary>Holds provider-stable user identifier. Mirrors <c>NormalizedClaimTypeConstants.UserId</c>.</summary>
-    public const string UserId = "wt:user_id";
+    public const string UserId = "wod:user_id";
 
     /// <summary>Holds verified email address. Mirrors <c>NormalizedClaimTypeConstants.Email</c>.</summary>
-    public const string Email = "wt:email";
+    public const string Email = "wod:email";
 
     /// <summary>Holds human-friendly display name. Mirrors <c>NormalizedClaimTypeConstants.DisplayName</c>.</summary>
-    public const string DisplayName = "wt:display_name";
+    public const string DisplayName = "wod:display_name";
 
     /// <summary>Holds provider handle / login. Mirrors <c>NormalizedClaimTypeConstants.Username</c>.</summary>
-    public const string Username = "wt:username";
+    public const string Username = "wod:username";
 
     /// <summary>Holds absolute URL to the user's avatar. Mirrors <c>NormalizedClaimTypeConstants.Avatar</c>.</summary>
-    public const string Avatar = "wt:avatar";
+    public const string Avatar = "wod:avatar";
 }

@@ -234,7 +234,7 @@ internal sealed partial class AzureServiceBusReceiveTransport(
         {
             // Native DLQ preserves the unparseable message with its reason attached instead of dropping it.
             LogUnparseable(message.MessageId);
-            await receiver.DeadLetterMessageAsync(message, "unparseable", "The message carries no resolvable wt-event-type, or its body failed to deserialize", cancellationToken);
+            await receiver.DeadLetterMessageAsync(message, "unparseable", "The message carries no resolvable wod-event-type, or its body failed to deserialize", cancellationToken);
             return;
         }
 

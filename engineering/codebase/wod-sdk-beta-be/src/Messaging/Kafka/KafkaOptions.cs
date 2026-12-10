@@ -20,14 +20,14 @@ public sealed record KafkaOptions
     /// <summary>Bootstrap servers (host:port[,host:port]). Default local.</summary>
     public string BootstrapServers { get; set; } = "localhost:9092";
 
-    /// <summary>Topic events are produced to / consumed from. Default <c>wt.events</c>.</summary>
-    public string Topic { get; set; } = "wt.events";
+    /// <summary>Topic events are produced to / consumed from. Default <c>wod.events</c>.</summary>
+    public string Topic { get; set; } = "wod.events";
 
-    /// <summary>Consumer group id. Default <c>wt-consumers</c>.</summary>
-    public string GroupId { get; set; } = "wt-consumers";
+    /// <summary>Consumer group id. Default <c>wod-consumers</c>.</summary>
+    public string GroupId { get; set; } = "wod-consumers";
 
-    /// <summary>Dead-letter topic — Kafka has no native DLQ, so exhausted/poison messages are re-produced here. Default <c>wt.events.dlq</c>.</summary>
-    public string DeadLetterTopic { get; set; } = "wt.events.dlq";
+    /// <summary>Dead-letter topic — Kafka has no native DLQ, so exhausted/poison messages are re-produced here. Default <c>wod.events.dlq</c>.</summary>
+    public string DeadLetterTopic { get; set; } = "wod.events.dlq";
 
     /// <summary>
     /// Route each message to the topic <see cref="ITopologyService"/> resolves from it — the message type's stable

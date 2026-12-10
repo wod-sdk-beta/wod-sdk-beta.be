@@ -12,7 +12,7 @@ queue with **native DLX/DLQ**; reuses the shared `EventProcessingPipeline` (dedu
 builder.Services.AddRabbitMqEventBus(o =>
 {
     o.ConnectionString = "amqp://guest:guest@localhost:5672/";
-    o.Exchange = "wt.events";      // topic
+    o.Exchange = "wod.events";      // topic
     o.Queue    = "orders-service"; // this service's queue
 }, typeof(Program).Assembly);      // scans for IEventHandler<T>
 
@@ -26,12 +26,12 @@ public sealed class OrderPlacedHandler : IEventHandler<OrderPlaced>
 ## Topology (declared on start)
 
 ```
-publish → exchange "wt.events" (topic, routing key = destination)
+publish → exchange "wod.events" (topic, routing key = destination)
                      │  bind "#"
                      ▼
-              queue "{Queue}"  ──(x-dead-letter-exchange)──► "wt.events.dlx" (fanout) ──► "wt.events.dlq"
+              queue "{Queue}"  ──(x-dead-letter-exchange)──► "wod.events.dlx" (fanout) ──► "wod.events.dlq"
 ```
-- **Publish**: `TransportEventBus` → `RabbitMqSendTransport` → `BasicPublishAsync` (JSON body, `wt-event-type` header = assembly-qualified type, `traceparent` propagated, `Persistent` = `Durable`).
+- **Publish**: `TransportEventBus` → `RabbitMqSendTransport` → `BasicPublishAsync` (JSON body, `wod-event-type` header = assembly-qualified type, `traceparent` propagated, `Persistent` = `Durable`).
 - **Consume**: `RabbitMqReceiveTransport` (prefetch, manual ack) → reconstruct envelope → `EventProcessingPipeline`.
 - **Ack / DLQ**: pipeline → `ctx.AcknowledgeAsync` = `BasicAck`; `ctx.DeadLetterAsync` (retries exhausted) = `BasicNack(requeue:false)` → **native DLX → DLQ**. Unparseable message → nacked to DLQ.
 

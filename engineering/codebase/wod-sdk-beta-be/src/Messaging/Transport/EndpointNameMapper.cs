@@ -8,8 +8,8 @@ namespace WoD.Sdk.Beta.Be.Messaging.Transport;
 
 /// <summary>
 /// Maps message types and optional prefixes to endpoint names:
-/// <c>OrderPlaced</c> under prefix <c>wt.events</c> becomes <c>wt.events.order-placed</c>, dead-lettering to
-/// <c>wt.events.order-placed.dlq</c>. Generic arguments are appended (<c>Envelope&lt;Order&gt;</c> → <c>envelope-order</c>).
+/// <c>OrderPlaced</c> under prefix <c>wod.events</c> becomes <c>wod.events.order-placed</c>, dead-lettering to
+/// <c>wod.events.order-placed.dlq</c>. Generic arguments are appended (<c>Envelope&lt;Order&gt;</c> → <c>envelope-order</c>).
 /// The simple name is used, not the full name: queue names stay readable, at the cost of collapsing two same-named
 /// types from different namespaces onto one endpoint. Register a replacement when that matters.
 /// </summary>
@@ -19,7 +19,7 @@ public sealed class EndpointNameMapper : IEndpointNameMapper
     private readonly string _deadLetterSuffix;
 
     /// <summary>Create the formatter.</summary>
-    /// <param name="prefix">Dotted prefix put in front of every endpoint name (e.g. <c>wt.events</c>); null or empty for none.</param>
+    /// <param name="prefix">Dotted prefix put in front of every endpoint name (e.g. <c>wod.events</c>); null or empty for none.</param>
     /// <param name="deadLetterSuffix">Segment appended to an endpoint name to form its dead-letter queue. Default <c>dlq</c>.</param>
     public EndpointNameMapper(string? prefix = null, string deadLetterSuffix = "dlq")
     {

@@ -21,17 +21,17 @@ public sealed record NatsOptions
     /// <summary>NATS server URL. Default <c>nats://localhost:4222</c>.</summary>
     public string Url { get; set; } = "nats://localhost:4222";
 
-    /// <summary>JetStream stream that persists events (and dead-letters). Created if absent. Default <c>wt-events</c>.</summary>
-    public string Stream { get; set; } = "wt-events";
+    /// <summary>JetStream stream that persists events (and dead-letters). Created if absent. Default <c>wod-events</c>.</summary>
+    public string Stream { get; set; } = "wod-events";
 
-    /// <summary>Subject events are published to / consumed from. Default <c>wt.events</c>.</summary>
-    public string Subject { get; set; } = "wt.events";
+    /// <summary>Subject events are published to / consumed from. Default <c>wod.events</c>.</summary>
+    public string Subject { get; set; } = "wod.events";
 
-    /// <summary>Durable consumer name — survives restarts and tracks acked offsets. Default <c>wt-consumers</c>.</summary>
-    public string DurableConsumer { get; set; } = "wt-consumers";
+    /// <summary>Durable consumer name — survives restarts and tracks acked offsets. Default <c>wod-consumers</c>.</summary>
+    public string DurableConsumer { get; set; } = "wod-consumers";
 
-    /// <summary>Dead-letter subject — JetStream has no native DLQ, so exhausted/poison messages are re-published here (emulated DLQ). Default <c>wt.events.dlq</c>.</summary>
-    public string DeadLetterSubject { get; set; } = "wt.events.dlq";
+    /// <summary>Dead-letter subject — JetStream has no native DLQ, so exhausted/poison messages are re-published here (emulated DLQ). Default <c>wod.events.dlq</c>.</summary>
+    public string DeadLetterSubject { get; set; } = "wod.events.dlq";
 
     /// <summary>Max JetStream delivery attempts before the message is abandoned by the broker (crash safety-net; in-process retries are handled by the SDK resilience pipeline). Default 5.</summary>
     public int MaxDeliver { get; set; } = 5;
@@ -40,7 +40,7 @@ public sealed record NatsOptions
     /// Route each message to the subject <see cref="ITopologyService"/> resolves from it — the message type's stable
     /// token for a publish, <see cref="EventEnvelopeModel.Destination"/> for an explicit
     /// <see cref="IEventBus.SendAsync{TEvent}"/> — instead of publishing everything to <see cref="Subject"/>. Routed
-    /// subjects are nested under <see cref="Subject"/> (<c>wt.events.order-placed</c>). Default false, which keeps an
+    /// subjects are nested under <see cref="Subject"/> (<c>wod.events.order-placed</c>). Default false, which keeps an
     /// existing deployment on its single subject.
     /// </summary>
     /// <remarks>

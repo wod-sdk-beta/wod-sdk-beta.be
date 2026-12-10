@@ -24,15 +24,15 @@ public sealed record RedisStreamsOptions
     /// <summary>Redis database index. Default <c>-1</c> (the connection's configured default). Redis Cluster only serves database 0.</summary>
     public int Database { get; set; } = -1;
 
-    /// <summary>Stream key events are added to / read from. Default <c>wt.events</c>.</summary>
-    public string Stream { get; set; } = "wt.events";
+    /// <summary>Stream key events are added to / read from. Default <c>wod.events</c>.</summary>
+    public string Stream { get; set; } = "wod.events";
 
     /// <summary>
     /// Consumer group. Every instance of one service joins the same group so they compete for entries
     /// (<c>XREADGROUP</c> hands each entry to exactly one member) rather than each receiving everything. Default
-    /// <c>wt-consumers</c>.
+    /// <c>wod-consumers</c>.
     /// </summary>
-    public string ConsumerGroup { get; set; } = "wt-consumers";
+    public string ConsumerGroup { get; set; } = "wod-consumers";
 
     /// <summary>
     /// This instance's consumer name within <see cref="ConsumerGroup"/> — the owner of its pending-entries list (PEL).
@@ -45,8 +45,8 @@ public sealed record RedisStreamsOptions
     /// </remarks>
     public string? ConsumerName { get; set; }
 
-    /// <summary>Dead-letter stream — Redis has no native dead-letter facility, so exhausted/poison entries are re-added here (emulated DLQ). Default <c>wt.events.dlq</c>.</summary>
-    public string DeadLetterStream { get; set; } = "wt.events.dlq";
+    /// <summary>Dead-letter stream — Redis has no native dead-letter facility, so exhausted/poison entries are re-added here (emulated DLQ). Default <c>wod.events.dlq</c>.</summary>
+    public string DeadLetterStream { get; set; } = "wod.events.dlq";
 
     /// <summary>
     /// Cap on entries kept in a stream, applied on every <c>XADD</c> (<c>MAXLEN</c>). Default 100 000; null keeps the
@@ -111,13 +111,13 @@ public sealed record RedisStreamsOptions
     /// Route each message to the stream <see cref="ITopologyService"/> resolves from it — the message type's stable
     /// token for a publish, <see cref="EventEnvelopeModel.Destination"/> for an explicit
     /// <see cref="IEventBus.SendAsync{TEvent}"/> — instead of adding everything to <see cref="Stream"/>. Routed streams
-    /// are nested under <see cref="Stream"/> (<c>wt.events.order-placed</c>). Default false, which keeps an existing
+    /// are nested under <see cref="Stream"/> (<c>wod.events.order-placed</c>). Default false, which keeps an existing
     /// deployment on its single stream.
     /// </summary>
     /// <remarks>
     ///   - Migrate consumers first — a consumer with this on reads <see cref="Stream"/> as well as every routed stream
     ///   - on Redis Cluster one <c>XREADGROUP</c> over several streams needs every key in one slot, else CROSSSLOT
-    ///   - give <see cref="Stream"/> a hash tag (<c>{wt.events}</c>) — the adapter neither adds nor assumes one
+    ///   - give <see cref="Stream"/> a hash tag (<c>{wod.events}</c>) — the adapter neither adds nor assumes one
     /// </remarks>
     public bool RouteByDestination { get; set; }
 }

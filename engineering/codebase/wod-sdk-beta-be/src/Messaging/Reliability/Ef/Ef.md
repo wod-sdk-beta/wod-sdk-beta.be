@@ -40,17 +40,17 @@ Resolution goes through `IMessageTypeMapper`, so a registered stable token or al
 ## Headers on dispatch (`headers_json`)
 
 The record's `Headers` are staged to `headers_json` and rebuilt into `PublishOptions` at dispatch — the outbox hop is
-header-transparent. Reserved (`wt-`) control headers are **lifted onto their typed field** rather than passed through
+header-transparent. Reserved (`wod-`) control headers are **lifted onto their typed field** rather than passed through
 raw, because every adapter drops caller-supplied reserved keys when writing wire headers and re-stamps its own from the
 envelope:
 
 | Staged header | Dispatched as |
 |---|---|
-| `wt-message-id` | `PublishOptions.MessageId` — else the row `id`, so a redelivery after a crash reuses the id the consumer's inbox dedupes on |
-| `wt-reply-to` | `PublishOptions.ReplyTo` |
-| `wt-conversation-id` | `PublishOptions.ConversationId` |
-| `wt-partition-key` | `PublishOptions.PartitionKey` |
-| `wt-event-type` · `wt-content-type` · `wt-dl-*` | dropped — the row's `type` / `content_type` columns own the first two, death headers describe a past dead-letter |
+| `wod-message-id` | `PublishOptions.MessageId` — else the row `id`, so a redelivery after a crash reuses the id the consumer's inbox dedupes on |
+| `wod-reply-to` | `PublishOptions.ReplyTo` |
+| `wod-conversation-id` | `PublishOptions.ConversationId` |
+| `wod-partition-key` | `PublishOptions.PartitionKey` |
+| `wod-event-type` · `wod-content-type` · `wod-dl-*` | dropped — the row's `type` / `content_type` columns own the first two, death headers describe a past dead-letter |
 | everything else (`traceparent`, `tracestate`, app metadata) | `PublishOptions.Headers`, verbatim |
 
 **W3C trace context survives the hop.** The bus stamps `traceparent` from the ambient `Activity`, which inside the
@@ -59,7 +59,7 @@ activity parented to the row's staged `traceparent`/`tracestate`, and the publis
 instead of starting an orphan one. With no `ActivitySource` listener the staged header simply passes through untouched
 and carries the trace by itself.
 
-A caller id that is not a `Guid` cannot be the row's `Guid` primary key; staging carries it through `wt-message-id` so
+A caller id that is not a `Guid` cannot be the row's `Guid` primary key; staging carries it through `wod-message-id` so
 it is not lost to the generated one. Malformed `headers_json` fails the row loudly (error retained, `Attempts` bumped)
 rather than dispatching it without its headers.
 

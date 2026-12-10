@@ -44,7 +44,7 @@ public sealed record DeadLetterRecord
     /// </summary>
     /// <remarks>
     ///   - a message that dies again arrives as a fresh record with <see cref="RedriveCount"/> at 0
-    ///   - only the <c>wt-dl-redrive-count</c> header survives the round trip
+    ///   - only the <c>wod-dl-redrive-count</c> header survives the round trip
     ///   - the cap holds across replays, across a restart, and across an envelope-only store
     /// </remarks>
     public int EffectiveRedriveCount => Math.Max(RedriveCount, DeadLetterHeaderConstants.ReadRedriveCount(Envelope));

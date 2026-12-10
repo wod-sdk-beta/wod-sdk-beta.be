@@ -49,7 +49,7 @@ Measured over `src/`, test projects excluded:
 |---|---|---|---|
 | D5 | `AddPostgresPersistence` drops every `AddEfInterceptor` registration | it calls `services.AddDbContext<TContext>` with its own lambda that never enumerates `IEnumerable<IInterceptor>`; `AddEntityFrameworkCore` **does** (`EntityFrameworkCoreServiceCollectionExtensions.cs:66`) | live |
 | — | `AddMessageSerializer<T>` used `Replace`, so a second serializer was silently unregisterable | `Replace` removes the **first** match; MS DI resolves the **last** | fixed — now positional |
-| — | messaging adapters stripped the whole `wt-` namespace on send | second-level retry + DLQ redrive cap silently dead behind every broker | fixed — by a **contract test**, not a registry |
+| — | messaging adapters stripped the whole `wod-` namespace on send | second-level retry + DLQ redrive cap silently dead behind every broker | fixed — by a **contract test**, not a registry |
 
 **The live one, and it is the argument for the whole feature.** `AddTenantRowStamping()` (`Tenancy/PerRow/TenantStampInterceptor.cs:72`) plugs in via `AddEfSaveChangesInterceptor<TenantStampInterceptor>`. Its XML doc promises *"every SDK-registered DbContext auto-stamps the current tenant"*. Under `AddPostgresPersistence` that is false.
 

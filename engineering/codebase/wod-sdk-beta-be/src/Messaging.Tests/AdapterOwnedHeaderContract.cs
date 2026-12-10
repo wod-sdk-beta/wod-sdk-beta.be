@@ -7,11 +7,11 @@ using WoD.Sdk.Beta.Be.Testing.Messaging;
 namespace WoD.Sdk.Beta.Be.Messaging.Tests;
 
 /// <summary>
-/// The <c>wt-</c> header contract, defined once and asserted identically against every containerisable broker:
+/// The <c>wod-</c> header contract, defined once and asserted identically against every containerisable broker:
 /// RabbitMQ, Kafka, NATS JetStream and Redis Streams.
 /// </summary>
 /// <remarks>
-///   - a reserved <c>wt-</c> header no adapter owns survives the round trip
+///   - a reserved <c>wod-</c> header no adapter owns survives the round trip
 ///   - an adapter-owned header is re-stamped
 ///   - needs a real broker — the in-memory transport never serializes headers
 /// </remarks>

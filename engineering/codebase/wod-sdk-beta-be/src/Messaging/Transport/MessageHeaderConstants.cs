@@ -13,7 +13,7 @@ public static class MessageHeaderConstants
     /// Holds prefix reserved for SDK control headers — type token, content type, partition key, dead-letter death info.
     /// A caller-supplied header using this prefix is dropped on send so it cannot forge the wire contract.
     /// </summary>
-    public const string ReservedPrefix = "wt-";
+    public const string ReservedPrefix = "wod-";
 
     /// <summary>Holds the reserved stable type token of the body.</summary>
     public const string EventType = ReservedPrefix + "event-type";
@@ -80,7 +80,7 @@ public static class MessageHeaderConstants
     /// be dropped rather than allowed to forge the wire contract.
     /// </summary>
     /// <remarks>
-    ///   - strip only these keys on send, never the whole <c>wt-</c> namespace
+    ///   - strip only these keys on send, never the whole <c>wod-</c> namespace
     ///   - reserved feature headers — retry tier, redrive count, claim check — are never re-stamped
     ///   - stripping one silently disables its feature behind every broker
     /// </remarks>

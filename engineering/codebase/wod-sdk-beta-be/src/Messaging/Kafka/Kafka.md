@@ -17,15 +17,15 @@ then advances the offset. This proves the port's capability-flag design — the 
 builder.Services.AddKafkaEventBus(o =>
 {
     o.BootstrapServers = "localhost:9092";
-    o.Topic           = "wt.events";
+    o.Topic           = "wod.events";
     o.GroupId         = "orders-service";   // consumer group
-    o.DeadLetterTopic = "wt.events.dlq";    // emulated DLQ
+    o.DeadLetterTopic = "wod.events.dlq";    // emulated DLQ
 }, typeof(Program).Assembly);
 ```
 
 ## Model
 
-- **Publish**: `TransportEventBus` → `KafkaSendTransport` → `ProduceAsync` (JSON body, `wt-event-type` + `wt-message-id` + `traceparent` headers, key = `PartitionKey ?? MessageId`).
+- **Publish**: `TransportEventBus` → `KafkaSendTransport` → `ProduceAsync` (JSON body, `wod-event-type` + `wod-message-id` + `traceparent` headers, key = `PartitionKey ?? MessageId`).
 - **Consume**: `KafkaReceiveTransport` — `Subscribe(Topic)`, poll loop (`Consume(500ms)`), reconstruct envelope → `EventProcessingPipeline`. `EnableAutoCommit=true` + `EnableAutoOffsetStore=false` → we `StoreOffset` on settle (commit on ack).
 - **Ack**: `ctx.Acknowledge` → `StoreOffset` (offset committed by the auto-committer).
 - **DLQ (emulated)**: `ctx.DeadLetter` (retries exhausted) → re-produce the original message to `DeadLetterTopic`, then `StoreOffset` (advance past the poison message).

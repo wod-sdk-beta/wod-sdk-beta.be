@@ -39,7 +39,7 @@ public sealed class RedisStreamsEventBusTests : IAsyncLifetime
     public async Task Publishes_and_consumes_over_redis_streams()
     {
         var suffix = Guid.NewGuid().ToString("N");
-        var stream = $"wt.{suffix}";
+        var stream = $"wod.{suffix}";
         var group = $"g-{suffix}";
 
         await using var multiplexer = await ConnectionMultiplexer.ConnectAsync(Configuration);
@@ -69,7 +69,7 @@ public sealed class RedisStreamsEventBusTests : IAsyncLifetime
     public async Task Competing_consumers_in_one_group_each_receive_a_different_entry()
     {
         var suffix = Guid.NewGuid().ToString("N");
-        var stream = $"wt.{suffix}";
+        var stream = $"wod.{suffix}";
         var group = $"g-{suffix}";
 
         await using var multiplexer = await ConnectionMultiplexer.ConnectAsync(Configuration);
@@ -122,7 +122,7 @@ public sealed class RedisStreamsEventBusTests : IAsyncLifetime
     public async Task Redelivered_entry_reports_the_pending_list_delivery_count()
     {
         var suffix = Guid.NewGuid().ToString("N");
-        var stream = $"wt.{suffix}";
+        var stream = $"wod.{suffix}";
         var group = $"g-{suffix}";
 
         await using var multiplexer = await ConnectionMultiplexer.ConnectAsync(Configuration);
@@ -147,7 +147,7 @@ public sealed class RedisStreamsEventBusTests : IAsyncLifetime
     public async Task Claims_an_entry_stranded_by_a_consumer_that_never_acknowledges()
     {
         var suffix = Guid.NewGuid().ToString("N");
-        var stream = $"wt.{suffix}";
+        var stream = $"wod.{suffix}";
         var group = $"g-{suffix}";
 
         await using var multiplexer = await ConnectionMultiplexer.ConnectAsync(Configuration);
@@ -179,7 +179,7 @@ public sealed class RedisStreamsEventBusTests : IAsyncLifetime
     public async Task Dead_letters_a_failing_message_to_the_dead_letter_stream()
     {
         var suffix = Guid.NewGuid().ToString("N");
-        var stream = $"wt.{suffix}";
+        var stream = $"wod.{suffix}";
         var group = $"g-{suffix}";
         var deadLetterStream = $"{stream}.dlq";
 
@@ -200,10 +200,10 @@ public sealed class RedisStreamsEventBusTests : IAsyncLifetime
 
         var dead = await database.StreamRangeAsync(deadLetterStream);
         dead.Should().ContainSingle();
-        dead[0]["wt-dl-source-stream"].ToString().Should().Be(stream);
-        dead[0]["wt-dl-reason"].HasValue.Should().BeTrue();
-        dead[0]["wt-dl-exception-type"].ToString().Should().Be(typeof(InvalidOperationException).FullName);
-        dead[0]["wt-body"].HasValue.Should().BeTrue(); // the original entry travels with the death fields
+        dead[0]["wod-dl-source-stream"].ToString().Should().Be(stream);
+        dead[0]["wod-dl-reason"].HasValue.Should().BeTrue();
+        dead[0]["wod-dl-exception-type"].ToString().Should().Be(typeof(InvalidOperationException).FullName);
+        dead[0]["wod-body"].HasValue.Should().BeTrue(); // the original entry travels with the death fields
 
         // Dead-lettering settles the original: the poison entry is not left pending for the claim path to re-deliver.
         (await database.StreamPendingAsync(stream, group)).PendingMessageCount.Should().Be(0);

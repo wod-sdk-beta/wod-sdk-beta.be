@@ -19,7 +19,7 @@ internal static class NatsWireFormatMapper
 {
     public static NatsHeaders BuildHeaders(EventEnvelopeModel envelope, string typeToken, string contentType)
     {
-        // Caller headers first, minus the adapter-owned wt-* namespace — a forwarded key would misroute the new body.
+        // Caller headers first, minus the adapter-owned wod-* namespace — a forwarded key would misroute the new body.
         var headers = new NatsHeaders();
         foreach (var (key, value) in envelope.Headers)
             if (!MessageHeaderConstants.IsAdapterOwned(key))

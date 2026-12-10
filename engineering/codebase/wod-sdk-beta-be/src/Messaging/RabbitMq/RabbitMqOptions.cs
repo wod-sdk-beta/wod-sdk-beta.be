@@ -20,26 +20,26 @@ public sealed record RabbitMqOptions
     /// <summary>AMQP connection URI. Default local guest.</summary>
     public string ConnectionString { get; set; } = "amqp://guest:guest@localhost:5672/";
 
-    /// <summary>Topic exchange events are published to. Default <c>wt.events</c>.</summary>
-    public string Exchange { get; set; } = "wt.events";
+    /// <summary>Topic exchange events are published to. Default <c>wod.events</c>.</summary>
+    public string Exchange { get; set; } = "wod.events";
 
     /// <summary>
-    /// This service's queue under <see cref="TopologyStyle.SharedEndpoint"/>. Default <c>wt.events.queue</c>.
+    /// This service's queue under <see cref="TopologyStyle.SharedEndpoint"/>. Default <c>wod.events.queue</c>.
     /// Ignored under <see cref="TopologyStyle.EndpointPerMessageType"/>, where every queue is named by
     /// <see cref="IEndpointNameMapper"/>.
     /// </summary>
-    public string Queue { get; set; } = "wt.events.queue";
+    public string Queue { get; set; } = "wod.events.queue";
 
     /// <summary>
-    /// Dead-letter exchange (native DLQ). Default <c>wt.events.dlx</c>. Declared <c>fanout</c> under
+    /// Dead-letter exchange (native DLQ). Default <c>wod.events.dlx</c>. Declared <c>fanout</c> under
     /// <see cref="TopologyStyle.SharedEndpoint"/> and <c>direct</c> under
     /// <see cref="TopologyStyle.EndpointPerMessageType"/>, which needs to key each dead letter to one DLQ. An exchange
     /// cannot change type, so switching style against an existing exchange needs a new name here.
     /// </summary>
-    public string DeadLetterExchange { get; set; } = "wt.events.dlx";
+    public string DeadLetterExchange { get; set; } = "wod.events.dlx";
 
-    /// <summary>Dead-letter queue for the shared endpoint. Default <c>wt.events.dlq</c>. Per-type endpoints derive theirs from <see cref="IEndpointNameMapper.DeadLetter"/> instead.</summary>
-    public string DeadLetterQueue { get; set; } = "wt.events.dlq";
+    /// <summary>Dead-letter queue for the shared endpoint. Default <c>wod.events.dlq</c>. Per-type endpoints derive theirs from <see cref="IEndpointNameMapper.DeadLetter"/> instead.</summary>
+    public string DeadLetterQueue { get; set; } = "wod.events.dlq";
 
     /// <summary>
     /// Declare consume queues with <c>x-max-priority</c>, so the broker actually ranks the AMQP <c>priority</c>

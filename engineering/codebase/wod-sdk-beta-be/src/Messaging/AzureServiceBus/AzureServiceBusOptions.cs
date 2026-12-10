@@ -24,15 +24,15 @@ public sealed record AzureServiceBusOptions
     /// </summary>
     public string ConnectionString { get; set; } = string.Empty;
 
-    /// <summary>Topic events are published to. Default <c>wt-events</c>. Created on start when <see cref="ProvisionEntities"/> is on.</summary>
-    public string Topic { get; set; } = "wt-events";
+    /// <summary>Topic events are published to. Default <c>wod-events</c>. Created on start when <see cref="ProvisionEntities"/> is on.</summary>
+    public string Topic { get; set; } = "wod-events";
 
     /// <summary>
-    /// This service's subscription under <see cref="TopologyStyle.SharedEndpoint"/>. Default <c>wt-events</c>. Ignored
+    /// This service's subscription under <see cref="TopologyStyle.SharedEndpoint"/>. Default <c>wod-events</c>. Ignored
     /// under <see cref="TopologyStyle.EndpointPerMessageType"/>, where every subscription is named by
     /// <see cref="IEndpointNameMapper"/>.
     /// </summary>
-    public string Subscription { get; set; } = "wt-events";
+    public string Subscription { get; set; } = "wod-events";
 
     /// <summary>
     /// Create the topic, this process's subscriptions and their filter rules on start if absent. Default true.

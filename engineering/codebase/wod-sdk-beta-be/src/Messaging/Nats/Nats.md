@@ -21,18 +21,18 @@ context** (NATS.Net is thread-safe, so no single-thread offset dance is needed).
 builder.Services.AddNatsEventBus(o =>
 {
     o.Url               = "nats://localhost:4222";
-    o.Stream            = "wt-events";      // created if absent (subjects: events + dead-letter)
-    o.Subject           = "wt.events";
+    o.Stream            = "wod-events";      // created if absent (subjects: events + dead-letter)
+    o.Subject           = "wod.events";
     o.DurableConsumer   = "orders-service"; // durable — survives restarts
-    o.DeadLetterSubject = "wt.events.dlq";  // emulated DLQ
+    o.DeadLetterSubject = "wod.events.dlq";  // emulated DLQ
     o.MaxDeliver        = 5;                 // broker redelivery cap (crash safety-net; SDK does in-process retries)
 }, typeof(Program).Assembly);
 ```
 
 ## Model
 
-- **Publish**: `TransportEventBus` → `NatsSendTransport` → `js.PublishAsync` (JSON body, `wt-event-type` +
-  `wt-message-id` + `traceparent` headers). Ensures the stream exists on first send (idempotent).
+- **Publish**: `TransportEventBus` → `NatsSendTransport` → `js.PublishAsync` (JSON body, `wod-event-type` +
+  `wod-message-id` + `traceparent` headers). Ensures the stream exists on first send (idempotent).
 - **Consume**: `NatsReceiveTransport` provisions stream + durable consumer, then an async `ConsumeAsync<byte[]>`
   loop reconstructs the envelope → `EventProcessingPipeline`.
 - **Ack**: `ctx.Acknowledge` → `msg.AckAsync()`.
@@ -59,7 +59,7 @@ which subject a message lands on, widens the stream, and raises the server floor
 3. **nats-server 2.10 or newer** is required: the durable consumer then uses JetStream's multi-subject filter.
 4. Once every consumer is across, turn it on for the publishers. A publish lands on the message type's own subject;
    an explicit `SendAsync` lands on the addressed endpoint's subject. Routed subjects nest under the root
-   (`wt.events.order-placed`).
+   (`wod.events.order-placed`).
 
 ## Capabilities
 

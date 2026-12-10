@@ -14,7 +14,7 @@ namespace WoD.Sdk.Beta.Be.Testing.Auth;
 /// <remarks>
 ///   - authenticates every request while <see cref="TestAuthOptions.RequiredHeader"/> is <c>null</c>, the default
 ///   - with it set, a request missing that header yields <see cref="AuthenticateResult.NoResult"/>, so <c>[Authorize]</c> returns 401
-///   - stamps <c>wt:*</c> claims plus <c>ClaimTypes.Name</c> / <c>Role</c>, so SDK and framework role checks resolve
+///   - stamps <c>wod:*</c> claims plus <c>ClaimTypes.Name</c> / <c>Role</c>, so SDK and framework role checks resolve
 /// </remarks>
 public sealed class TestAuthHandler : AuthenticationHandler<TestAuthOptions>
 {

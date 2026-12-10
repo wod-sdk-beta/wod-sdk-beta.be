@@ -36,7 +36,7 @@ public sealed class RedisStreamsAdapterOwnedHeaderTests : IAsyncLifetime
     {
         const string tag = "redis-header-round-trip";
         var suffix = Guid.NewGuid().ToString("N");
-        var stream = $"wt.{suffix}";
+        var stream = $"wod.{suffix}";
         var group = $"g-{suffix}";
 
         await using var multiplexer = await ConnectionMultiplexer.ConnectAsync(Configuration);

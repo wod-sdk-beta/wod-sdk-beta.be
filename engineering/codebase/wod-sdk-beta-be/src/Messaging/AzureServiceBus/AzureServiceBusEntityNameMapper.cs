@@ -49,7 +49,7 @@ internal static class AzureServiceBusEntityNameMapper
         // A name may not start or end with a separator; trimming can empty the string, which is not a name at all.
         var name = builder.ToString().Trim('.', '-', '_');
         if (name.Length == 0)
-            name = "wt";
+            name = "wod";
 
         if (name.Length <= maxLength)
             return name;

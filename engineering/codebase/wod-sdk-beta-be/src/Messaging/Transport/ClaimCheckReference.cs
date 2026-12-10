@@ -24,7 +24,7 @@ public sealed record ClaimCheckReference
     /// body of an offloaded message without depending on the SDK's assembly-qualified name — whose version segment
     /// moves on every SDK push, and which would leave the message unresolvable across a version skew.
     /// </summary>
-    public const string TypeToken = "wt.claim-check-reference";
+    public const string TypeToken = "wod.claim-check-reference";
 
     /// <summary>Logical blob path the body was written to, inside the configured <see cref="ClaimCheckOptions.PathPrefix"/>.</summary>
     public required string Path { get; init; }
@@ -35,6 +35,6 @@ public sealed record ClaimCheckReference
     /// <summary>Content type the body was serialized with — checked on rehydrate so a serializer swap fails loudly rather than mis-decoding.</summary>
     public required string ContentType { get; init; }
 
-    /// <summary>Wire token of the real body type; <see langword="null"/> when the wire already carries it as <c>wt-event-type</c>.</summary>
+    /// <summary>Wire token of the real body type; <see langword="null"/> when the wire already carries it as <c>wod-event-type</c>.</summary>
     public string? BodyType { get; init; }
 }

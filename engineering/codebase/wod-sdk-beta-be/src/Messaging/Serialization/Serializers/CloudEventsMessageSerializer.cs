@@ -12,7 +12,7 @@ namespace WoD.Sdk.Beta.Be.Messaging.Serialization.Serializers;
 /// <remarks>
 ///   - emits attributes and <c>data</c> in one JSON body, so the event survives a broker that drops unknown headers
 ///   - <c>type</c> is <see cref="IMessageTypeMapper.ToTypeToken"/>, so <c>MapMessageType&lt;T&gt;("com.acme.orders.placed")</c> is what gives a contract a reverse-DNS type
-///   - <c>source</c>+<c>id</c> dedup is keyed apart from the inbox's <c>wt-message-id</c> (seam notes in <c>serialization.md</c>)
+///   - <c>source</c>+<c>id</c> dedup is keyed apart from the inbox's <c>wod-message-id</c> (seam notes in <c>serialization.md</c>)
 /// </remarks>
 public sealed class CloudEventsMessageSerializer : IMessageSerializer
 {

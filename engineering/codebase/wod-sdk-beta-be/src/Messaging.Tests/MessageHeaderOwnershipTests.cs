@@ -20,7 +20,7 @@ public sealed class MessageHeaderOwnershipTests
     [Fact]
     public void Adapter_owned_is_strictly_narrower_than_reserved()
     {
-        // The bug in one line: adapters strip the whole wt- namespace but re-stamp only the adapter-owned subset.
+        // The bug in one line: adapters strip the whole wod- namespace but re-stamp only the adapter-owned subset.
         MessageHeaderConstants.IsReserved(SecondLevelRetryHeaderConstants.Tier).Should().BeTrue();
         MessageHeaderConstants.IsAdapterOwned(SecondLevelRetryHeaderConstants.Tier).Should().BeFalse();
         MessageHeaderConstants.IsReserved(DeadLetterHeaderConstants.RedriveCount).Should().BeTrue();
@@ -52,8 +52,8 @@ public sealed class MessageHeaderOwnershipTests
     public void Feature_headers_compose_from_the_reserved_prefix_without_changing_their_wire_value()
     {
         // These literals pin the WIRE values — a changed string here is a timeout silently dropped mid-deploy.
-        SagaHeaderConstants.TimeoutName.Should().Be("wt-saga-timeout-name");
-        SagaHeaderConstants.TimeoutToken.Should().Be("wt-saga-timeout-token");
+        SagaHeaderConstants.TimeoutName.Should().Be("wod-saga-timeout-name");
+        SagaHeaderConstants.TimeoutToken.Should().Be("wod-saga-timeout-token");
 
         // Both reserved, so propagation blocks them, and neither adapter-owned, so both ride a re-publish.
         MessageHeaderConstants.IsReserved(SagaHeaderConstants.TimeoutName).Should().BeTrue();
@@ -62,7 +62,7 @@ public sealed class MessageHeaderOwnershipTests
         MessageHeaderConstants.IsAdapterOwned(SagaHeaderConstants.TimeoutToken).Should().BeFalse();
 
         // The claim-check reference must survive a retry / delay / redrive hop or the rehydrator finds nothing.
-        ClaimCheckHeaderConstants.Reference.Should().Be("wt-claim-check");
+        ClaimCheckHeaderConstants.Reference.Should().Be("wod-claim-check");
         MessageHeaderConstants.IsReserved(ClaimCheckHeaderConstants.Reference).Should().BeTrue();
         MessageHeaderConstants.IsAdapterOwned(ClaimCheckHeaderConstants.Reference).Should().BeFalse();
     }

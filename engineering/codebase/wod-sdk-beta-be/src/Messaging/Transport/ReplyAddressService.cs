@@ -18,7 +18,7 @@ namespace WoD.Sdk.Beta.Be.Messaging.Transport;
 public sealed class ReplyAddressService : IReplyAddressService
 {
     /// <summary>Used when nothing is configured and no topology is registered — the transports in that position (Kafka, NATS) publish to their one configured topic/subject and ignore the address.</summary>
-    private const string FallbackReplyAddress = "wt.responses";
+    private const string FallbackReplyAddress = "wod.responses";
 
     private readonly string _replyAddress;
 

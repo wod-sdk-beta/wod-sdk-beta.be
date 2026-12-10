@@ -37,7 +37,7 @@ ConfigureServicesHook = services =>
 };
 ```
 
-The handler stamps the SDK's canonical `wt:*` claims (`TestClaimTypeConstants`, mirroring `Identity.Claims.NormalizedClaimTypeConstants`) plus `ClaimTypes.Name` / `ClaimTypes.Role`, so the SDK's `ClaimsPrincipalExtensions` (`GetUserId()`, `GetEmail()`, …) and `[Authorize(Roles = …)]` both resolve. `AddTestAuth` runs after the app's own auth and overrides the default scheme.
+The handler stamps the SDK's canonical `wod:*` claims (`TestClaimTypeConstants`, mirroring `Identity.Claims.NormalizedClaimTypeConstants`) plus `ClaimTypes.Name` / `ClaimTypes.Role`, so the SDK's `ClaimsPrincipalExtensions` (`GetUserId()`, `GetEmail()`, …) and `[Authorize(Roles = …)]` both resolve. `AddTestAuth` runs after the app's own auth and overrides the default scheme.
 
 ### Header-gated mode — test the 401 path too
 
@@ -93,5 +93,5 @@ services.AddSingleton<IAuditCurrentUserService>(new TestCurrentUser());
 ## See also
 
 - `WebApiTestHost<T>` — the host whose `ConfigureServicesHook` seam these helpers plug into.
-- `Identity.Claims.NormalizedClaimTypeConstants` (core lib) — the canonical `wt:*` claims `TestClaimTypeConstants` mirrors.
+- `Identity.Claims.NormalizedClaimTypeConstants` (core lib) — the canonical `wod:*` claims `TestClaimTypeConstants` mirrors.
 - `Identity.Cookies.AddCookieAuthentication` (core lib) — the real cookie scheme `TestAuthHandler` substitutes under test.

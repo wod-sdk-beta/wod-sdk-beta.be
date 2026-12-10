@@ -8,22 +8,22 @@ namespace WoD.Sdk.Beta.Be.Testing.Auth;
 /// test-auth scheme is the active handler. Tweak per test via <c>AddTestAuth</c>'s configure callback.
 /// </summary>
 /// <remarks>
-///   - stamps the canonical <c>wt:*</c> claims mirrored in <see cref="TestClaimTypeConstants"/>
+///   - stamps the canonical <c>wod:*</c> claims mirrored in <see cref="TestClaimTypeConstants"/>
 ///   - <c>ClaimsPrincipalExtensions</c> (<c>GetUserId()</c>, <c>GetEmail()</c>, …) reads them unchanged under test
 ///   - add provider-specific claims via <see cref="ExtraClaims"/>
 /// </remarks>
 public sealed class TestAuthOptions : AuthenticationSchemeOptions
 {
-    /// <summary>Value stamped as <c>wt:user_id</c> — the provider-stable user id. Default <c>"test-user"</c>.</summary>
+    /// <summary>Value stamped as <c>wod:user_id</c> — the provider-stable user id. Default <c>"test-user"</c>.</summary>
     public string UserId { get; set; } = "test-user";
 
-    /// <summary>Value stamped as the principal's <see cref="ClaimTypes.Name"/> (and <c>wt:display_name</c> when set). Default <c>"Test User"</c>.</summary>
+    /// <summary>Value stamped as the principal's <see cref="ClaimTypes.Name"/> (and <c>wod:display_name</c> when set). Default <c>"Test User"</c>.</summary>
     public string Name { get; set; } = "Test User";
 
-    /// <summary>Value stamped as <c>wt:email</c>, when set. Default <c>null</c> (claim omitted).</summary>
+    /// <summary>Value stamped as <c>wod:email</c>, when set. Default <c>null</c> (claim omitted).</summary>
     public string? Email { get; set; }
 
-    /// <summary>Value stamped as <c>wt:provider</c> (the originating auth scheme). Default <c>"Test"</c>.</summary>
+    /// <summary>Value stamped as <c>wod:provider</c> (the originating auth scheme). Default <c>"Test"</c>.</summary>
     public string Provider { get; set; } = "Test";
 
     /// <summary>Roles to stamp as <see cref="ClaimTypes.Role"/> claims — drives <c>[Authorize(Roles = …)]</c> / policy checks. Default empty.</summary>

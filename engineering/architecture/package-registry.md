@@ -29,6 +29,7 @@ and namespaces. The same release renamed these runtime names, with no compatibil
 - the migrate tool `wod-migrate` and its `WOD_MIGRATE_*` variables
 - error types `urn:wod:error:*`, meters and activity sources `WoD.*`
 - the webhook scheme `wod` and the purpose that protects stored webhook secrets
+- the messaging header prefix `wod-`, the default broker names `wod.*` and the claim types `wod:*`, all `wt` before
 - the quota key prefix, the cache invalidation channel and the lock ids derived from a migration set name
 
 ### Foundation validation

@@ -15,7 +15,7 @@ namespace WoD.Sdk.Beta.Be.Messaging.Transport;
 public sealed class TopologyService : ITopologyService
 {
     /// <summary>Fallback shared-endpoint name when neither the options nor the transport supplied one.</summary>
-    private const string FallbackSharedEndpointName = "wt.events.queue";
+    private const string FallbackSharedEndpointName = "wod.events.queue";
 
     /// <summary>AMQP encodes a routing key as a short string; anything longer is rejected at the frame level.</summary>
     private const int MaxRoutingKeyLength = 255;

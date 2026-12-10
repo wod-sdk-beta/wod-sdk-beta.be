@@ -19,7 +19,7 @@ public sealed record TopologyOptions
     /// <summary>Dead-letter queue for the shared endpoint. Null derives it from <see cref="IEndpointNameMapper.DeadLetter"/>.</summary>
     public string? SharedDeadLetterQueueName { get; set; }
 
-    /// <summary>Prefix handed to the default <see cref="IEndpointNameMapper"/> for generated endpoint names (e.g. <c>wt.events</c>). Ignored when a custom formatter is registered.</summary>
+    /// <summary>Prefix handed to the default <see cref="IEndpointNameMapper"/> for generated endpoint names (e.g. <c>wod.events</c>). Ignored when a custom formatter is registered.</summary>
     public string? EndpointPrefix { get; set; }
 
     /// <summary>

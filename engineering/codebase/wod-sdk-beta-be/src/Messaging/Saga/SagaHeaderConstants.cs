@@ -4,7 +4,7 @@ namespace WoD.Sdk.Beta.Be.Messaging.Saga;
 
 /// <summary>Holds reserved transport headers a scheduled saga timeout carries, so an instance can tell a live timeout from a cancelled or superseded one.</summary>
 /// <remarks>
-///   - both keys sit in the SDK's reserved <c>wt-</c> namespace
+///   - both keys sit in the SDK's reserved <c>wod-</c> namespace
 ///   - propagation never copies a reserved key onto anything published while handling the timeout
 /// </remarks>
 public static class SagaHeaderConstants

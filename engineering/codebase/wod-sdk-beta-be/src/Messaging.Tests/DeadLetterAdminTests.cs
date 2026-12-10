@@ -86,7 +86,7 @@ public sealed class DeadLetterAdminTests
             record.Should().NotBeNull();
 
             // The whole reason the guard reads a header: the transport constructs a brand-new record on each death, so
-            // the stored field is back at 0 and only wt-dl-redrive-count still knows how many laps this message ran.
+            // the stored field is back at 0 and only wod-dl-redrive-count still knows how many laps this message ran.
             record!.RedriveCount.Should().Be(0);
             DeadLetterHeaderConstants.ReadRedriveCount(record.Envelope).Should().Be(lap);
             record.EffectiveRedriveCount.Should().Be(lap);

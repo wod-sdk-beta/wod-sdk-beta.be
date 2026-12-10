@@ -59,7 +59,7 @@ internal sealed partial class RabbitMqSendTransport(
         var channel = await GetChannelAsync(cancellationToken);
         var body = envelope.ToWireBody(serializer);
 
-        // Caller headers first, minus the reserved namespace, then the adapter's own wt-* control headers.
+        // Caller headers first, minus the reserved namespace, then the adapter's own wod-* control headers.
         var headers = new Dictionary<string, object?>(StringComparer.Ordinal);
         foreach (var (key, value) in envelope.Headers)
             if (!MessageHeaderConstants.IsAdapterOwned(key))

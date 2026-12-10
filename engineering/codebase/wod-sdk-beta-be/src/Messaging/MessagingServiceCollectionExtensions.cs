@@ -86,7 +86,7 @@ public static class MessagingServiceCollectionExtensions
         services.TryAddSingleton<IInboxProcessor, InMemoryInboxProcessor>();
         services.TryAddSingleton<IEventFaultPolicy>(EventFaultPolicy.RetryAll); // every exception retries until rules are registered
         services.TryAddSingleton<IMessageSerializer, SystemTextJsonMessageSerializer>();
-        services.TryAddSingleton<MessageSerializerRegistry>(); // selects the deserializer by the received wt-content-type; one registered serializer = today's behaviour
+        services.TryAddSingleton<MessageSerializerRegistry>(); // selects the deserializer by the received wod-content-type; one registered serializer = today's behaviour
         GetOrAddMessageTypeRegistry(services); // ensure the type registry singleton exists (populated by the handler/contract scan)
         services.TryAddSingleton<IMessageTypeMapper, MessageTypeMapper>();
         services.AddMessagePump();
@@ -229,7 +229,7 @@ public static class MessagingServiceCollectionExtensions
     /// </summary>
     /// <remarks>
     ///   - call once per extra format a producer on this stream might send
-    ///   - fills <see cref="MessageSerializerRegistry"/>, which picks the deserializer by <c>wt-content-type</c>
+    ///   - fills <see cref="MessageSerializerRegistry"/>, which picks the deserializer by <c>wod-content-type</c>
     ///   - idempotent — a repeat call for one implementation type is a no-op
     /// </remarks>
     /// <typeparam name="TSerializer">The serializer implementation whose <see cref="IMessageSerializer.ContentType"/> becomes decodable.</typeparam>

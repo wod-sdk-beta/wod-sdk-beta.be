@@ -52,7 +52,7 @@ services.MapMessageType<OrderPlaced>("urn:acme:orders:order-placed");
 **MessagePack** defaults to the contractless resolver, so plain event records work with no `[MessagePackObject]`
 annotation and a contract that worked under JSON keeps working. `MessagePackSecurity.UntrustedData` is applied — broker
 payloads are untrusted input. The **typeless** resolvers are deliberately not used: they instantiate whatever CLR type
-the sender names (an RCE vector). Type identity belongs to `IMessageTypeMapper` and the `wt-event-type` header.
+the sender names (an RCE vector). Type identity belongs to `IMessageTypeMapper` and the `wod-event-type` header.
 Caveat: the contractless resolver builds formatters through `System.Reflection.Emit` at runtime, so it does not survive
 Native AOT or aggressive trimming — an AOT host needs MessagePack's source generator and `[MessagePackObject]` contracts,
 passed in via the ctor's `MessagePackSerializerOptions`. This is the one spot the SDK's *source-gen first* rule is unmet.
@@ -75,7 +75,7 @@ services.AddMessageSerializer<CloudEventsMessageSerializer>();
 None of these are worked around silently — each is listed with what the impl does instead.
 
 1. ~~**Content type is stamped but never honoured on receive.**~~ **Closed.** `MessageSerializerRegistry` now selects the
-   deserializer from the received `wt-content-type` on every adapter's reconstruct path. An absent value uses the
+   deserializer from the received `wod-content-type` on every adapter's reconstruct path. An absent value uses the
    default for legacy producers; an explicit unregistered value fails as an unparseable message. Registering the
    *second* format was the missing half: `AddMessageSerializer<T>()`
    only ever swapped the default, so the registry could not hold more than one entry and the selection had nothing to
@@ -91,7 +91,7 @@ None of these are worked around silently — each is listed with what the impl d
 4. **`Serialize`/`Deserialize` see the body, never the envelope.** CloudEvents requires `id`, and `id` + `source` is the
    consumer's dedupe key; `EventEnvelopeModel.MessageId` is unreachable from the seam, so the impl generates a fresh GUID
    that the SDK never sees again. Inbound `id`/`source`/`time`/`subject` from a non-.NET producer are parsed and
-   dropped for the same reason, and `EventEnvelopeModel.MessageId` instead comes from `wt-message-id`, which a CloudEvents
+   dropped for the same reason, and `EventEnvelopeModel.MessageId` instead comes from `wod-message-id`, which a CloudEvents
    producer never sets. So the two systems deduplicate on different keys. **Partially worked around**:
    `CloudEventsSerializerOptions.IdFactory` lets a product derive `id` from a business key on the body.
 5. **`AddMessageSerializer<T>()` has no options overload.** It is `Replace(ServiceDescriptor.Singleton<IMessageSerializer, T>())`,
@@ -110,7 +110,7 @@ None of these are worked around silently — each is listed with what the impl d
 
 ## Contract
 
-- **Serializer**: `string ContentType` (stamped as the `wt-content-type` wire header, and what the receiver selects on) ·
+- **Serializer**: `string ContentType` (stamped as the `wod-content-type` wire header, and what the receiver selects on) ·
   `byte[] Serialize(object, Type)` · `Result<object> Deserialize(ReadOnlySpan<byte>, Type)` — empty or malformed input
   and null decoded bodies return `AppErrorType.SerializationFailed`. A null target type throws `ArgumentNullException`.
   Default = System.Text.Json through `Foundation/Serialization/JsonOptionsConstants`.

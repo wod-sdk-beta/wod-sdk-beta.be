@@ -53,7 +53,7 @@ internal sealed class AzureServiceBusSendTransport(
             ReplyTo = string.IsNullOrEmpty(envelope.ReplyTo) ? null : envelope.ReplyTo,
         };
 
-        // Caller headers minus the reserved wt-* namespace: forwarding a consumed envelope's would misroute the body.
+        // Caller headers minus the reserved wod-* namespace: forwarding a consumed envelope's would misroute the body.
         foreach (var (key, value) in envelope.Headers)
             if (!MessageHeaderConstants.IsAdapterOwned(key))
                 message.ApplicationProperties[key] = value;

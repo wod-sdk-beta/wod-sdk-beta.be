@@ -48,7 +48,7 @@ The user's canonical example, and the largest improve opportunity: 84 `.cs`, but
 | Component (user's model) | Mat. | State |
 |---|:--:|---|
 | user-model / store | 2 | `IdentityUser`/`IdentityRole` + 5 relation entities + `ApplyIdentitySchema` (7 tables) exist and are Data-integrated; but `IUserStore` is **CRUD-only** (6 methods) and **0 of ~11 optional slices** exist (password/email/login/role/token/security-stamp/lockout/2FA stores) |
-| providers (OAuth/OIDC) | **4** | **Near-complete** — 16 uniform `Add{Provider}Authentication` + generic OIDC + Google-ID-token verifier + 17-provider `wt:*` claim normalizer. The differentiated asset |
+| providers (OAuth/OIDC) | **4** | **Near-complete** — 16 uniform `Add{Provider}Authentication` + generic OIDC + Google-ID-token verifier + 17-provider `wod:*` claim normalizer. The differentiated asset |
 | token-generation | 3 | `AddJwtTokenIssuance` mints HMAC JWTs (ASP.NET-free); symmetric-only, no key rotation, caller hand-builds claims |
 | token-storage (refresh/revoke) | **1** | **Effectively absent** — issuance doc says "no refresh, no revocation"; `identity_user_tokens` table exists but has no store/provider. Refresh only via the ASP.NET `MapIdentityApi` escape hatch |
 | authentication | 3 | Strong primitives (JWT bearer+JWKS, cookie SPA/MVC modes, OTP, TOTP, WebAuthn, Argon2id, guest); **no `ISignInService`** — every app hand-glues password→lockout→2FA→token |

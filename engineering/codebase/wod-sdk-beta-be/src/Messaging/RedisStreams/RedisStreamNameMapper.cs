@@ -15,7 +15,7 @@ namespace WoD.Sdk.Beta.Be.Messaging.RedisStreams;
 
 /// <summary>Maps a topology routing key onto a stream key nested under the adapter's configured root stream.</summary>
 /// <remarks>
-///   - <c>SCAN MATCH wt.events*</c> finds one deployment's streams
+///   - <c>SCAN MATCH wod.events*</c> finds one deployment's streams
 ///   - one root hash tag covers the whole set
 ///   - both halves of the adapter map the same keys, so the send path's stream is one the consume loop reads
 /// </remarks>

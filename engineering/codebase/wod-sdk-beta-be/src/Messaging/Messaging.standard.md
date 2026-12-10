@@ -6,7 +6,7 @@
 
 ## Contracts
 
-- A serializer swap **MUST NOT** change type identity: the wire token **MUST** stay in `wt-event-type` and **MUST NOT** be embedded in the body. A serializer that instantiates the CLR type a payload names (MessagePack's typeless resolvers, JSON `TypeNameHandling`) **MUST NOT** be used — it is a remote-code-execution vector on untrusted broker input.
+- A serializer swap **MUST NOT** change type identity: the wire token **MUST** stay in `wod-event-type` and **MUST NOT** be embedded in the body. A serializer that instantiates the CLR type a payload names (MessagePack's typeless resolvers, JSON `TypeNameHandling`) **MUST NOT** be used — it is a remote-code-execution vector on untrusted broker input.
 - A bus event **MUST** implement `IEvent`; the bus **MUST** accept `IEvent` only. Commands and queries **MUST** stay on the in-process mediator, not the bus.
 - Event contracts **MUST NOT** encode delivery topology (in-process vs broker) or scope (service-local vs cross-service) — both are wiring/routing choices resolved outside the contract.
 - `IEventBus.PublishAsync` **MUST** deliver to *every* registered `IEventHandler<T>` for the event type (fan-out). `SendAsync` **MUST** target a single logical destination.
@@ -40,10 +40,10 @@
 - Bindings **MUST** be derived from the registered handler set — one routing key per consumed message type. A catch-all binding that delivers everything and filters in-process **MUST NOT** be used.
 - A routing key **MUST** be built from `IMessageTypeMapper`'s registered stable token, never the assembly-qualified name, and **MUST** be sanitized so broker wildcards (`#`, `*`) can never reach it.
 - The default `TopologyStyle` **MUST** be `SharedEndpoint`, preserving an existing deployment's queue and dead-letter-queue names; changing endpoint shape **MUST** be opt-in.
-- The `wt-` prefix is reserved for SDK control headers. A reserved header **MUST NOT** propagate from a consumed message onto one published while handling it — a control header describes the message it arrived on, so carrying one forward would stamp the previous body's type token or id onto a new body.
+- The `wod-` prefix is reserved for SDK control headers. A reserved header **MUST NOT** propagate from a consumed message onto one published while handling it — a control header describes the message it arrived on, so carrying one forward would stamp the previous body's type token or id onto a new body.
 - **An adapter MUST strip only the headers it re-derives.** `IsAdapterOwned` is a strict subset of `IsReserved`, and the send path **MUST** filter caller headers on `IsAdapterOwned`, never on `IsReserved`. An adapter **MUST** re-stamp each adapter-owned key from the envelope (so a caller-supplied copy is overwritten and cannot forge the wire contract) and **MUST** carry every other reserved header through untouched. Reserved-but-not-owned keys are stamped by SDK *features* and re-derived by nothing: stripping them leaves the feature working in-memory and silently dead behind every broker. A header added to `IsAdapterOwned` without a matching re-stamp **MUST** be treated as the same defect.
-- A reserved header belonging to a feature (`wt-slr-tier`, `wt-dl-redrive-count`, `wt-claim-check*`, `wt-saga-timeout-*`) **MUST** survive a re-publish — retry, delay or dead-letter redrive — or second-level retry, the redrive cap and claim check each break in a way no adapter reports.
-- Every reserved header name **MUST** be composed from `MessageHeaderConstants.ReservedPrefix` rather than spelled as a raw `wt-…` literal, so the namespace has one definition and a header cannot drift out of the reserved set by typo.
+- A reserved header belonging to a feature (`wod-slr-tier`, `wod-dl-redrive-count`, `wod-claim-check*`, `wod-saga-timeout-*`) **MUST** survive a re-publish — retry, delay or dead-letter redrive — or second-level retry, the redrive cap and claim check each break in a way no adapter reports.
+- Every reserved header name **MUST** be composed from `MessageHeaderConstants.ReservedPrefix` rather than spelled as a raw `wod-…` literal, so the namespace has one definition and a header cannot drift out of the reserved set by typo.
 - Header propagation **MUST** be allow-list based and default to W3C trace context only. Headers set explicitly on the outgoing message **MUST** win over propagated ones.
 
 ## Transactional outbox / inbox
@@ -57,7 +57,7 @@
 - An adapter **MUST** preserve handler-facing semantics so a product graduates in-process → broker with no handler change.
 - An adapter **MUST** expose capability flags (native DLQ / delay / dedupe / ordering / transactions). Where a capability is not native (e.g. Kafka DLQ), the SDK **MUST** emulate it rather than silently drop it.
 - An adapter **SHOULD** propagate W3C trace-context (`traceparent`) via `EventEnvelopeModel.Headers`.
-- An adapter **MUST** obtain the wire body from `EventEnvelopeModel.ToWireBody(serializer)` rather than serializing `Body` directly, and **MUST** stamp `wt-event-type` from `WireBodyType`, not `BodyType`. Serializing directly silently discards every send-path transformation (claim check, compression, encryption); stamping the logical type would name a shape the bytes do not have.
+- An adapter **MUST** obtain the wire body from `EventEnvelopeModel.ToWireBody(serializer)` rather than serializing `Body` directly, and **MUST** stamp `wod-event-type` from `WireBodyType`, not `BodyType`. Serializing directly silently discards every send-path transformation (claim check, compression, encryption); stamping the logical type would name a shape the bytes do not have.
 - A send-path transformation **MUST NOT** alter `Body` or `BodyType` — routing, metrics, observers and the outbox read them, and changing either re-routes the message to a key nothing is bound for.
 - An adapter **MUST NOT** depend on a package only reachable transitively. A package the adapter compiles against **MUST** carry its own `PackageReference`, so an unrelated dependency's bump or removal cannot break it.
 - The core meta-package **MUST NOT** depend on a non-permissive messaging library (MassTransit v9 / NServiceBus → adapter packages only).
@@ -65,7 +65,7 @@
 ## Claim check
 
 - Claim check **MUST** be off unless `AddEventClaimCheck(…)` was called. With it unregistered the send path **MUST** be byte-identical to one where the feature does not exist, and the consume path **MUST** cost no more than a single failed header lookup per message.
-- A body at or under `ThresholdBytes` **MUST** travel inline and **MUST NOT** cause a blob write. A body over it **MUST** be written to `IBlobRepository` before the envelope reaches the adapter, and the envelope **MUST** carry `wt-claim-check`, `wt-claim-check-size` and `wt-claim-check-type`.
+- A body at or under `ThresholdBytes` **MUST** travel inline and **MUST NOT** cause a blob write. A body over it **MUST** be written to `IBlobRepository` before the envelope reaches the adapter, and the envelope **MUST** carry `wod-claim-check`, `wod-claim-check-size` and `wod-claim-check-type`.
 - An offloaded message **MUST** leave `Body`/`BodyType` as the real contract and substitute only `RawBody`/`RawBodyType`, so routing still resolves from the published type.
 - The offloader **MUST NOT** offload a message that already carries a reference — a retry, delay or redrive hop re-publishes the pointer, and offloading again would store a blob whose content is a pointer and hand the handler a `ClaimCheckReference`.
 - The rehydrator **MUST** restore the real body before dispatch, and **MUST** leave settlement on the transport's own `ReceiveContext` so acknowledgement and dead-lettering still describe the message that arrived.

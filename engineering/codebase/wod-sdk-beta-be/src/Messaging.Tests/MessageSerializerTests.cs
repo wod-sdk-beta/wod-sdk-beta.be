@@ -67,7 +67,7 @@ public sealed class MessageSerializerTests
     [InlineData("cloudevents", "application/cloudevents+json")]
     public void Content_type_is_the_exact_token_the_receiver_selects_on(string name, string expected)
     {
-        // The adapter stamps this verbatim into wt-content-type and the consumer picks its deserializer by matching
+        // The adapter stamps this verbatim into wod-content-type and the consumer picks its deserializer by matching
         // it, so a drifted spelling is a silent cross-service break, not a compile error.
         Resolve(name).ContentType.Should().Be(expected);
     }
@@ -318,7 +318,7 @@ public sealed class MessageSerializerTests
         var bytes = new MessagePackMessageSerializer().Serialize(Sample, typeof(SerializerPayload));
 
         // A typeless payload embeds the assembly-qualified name and the deserializer instantiates whatever it names —
-        // an RCE vector. Type identity belongs in the wt-event-type header, never in the body.
+        // an RCE vector. Type identity belongs in the wod-event-type header, never in the body.
         var asText = Encoding.UTF8.GetString(bytes);
         asText.Should().NotContain(nameof(SerializerPayload));
         asText.Should().NotContain("WoD.Sdk");

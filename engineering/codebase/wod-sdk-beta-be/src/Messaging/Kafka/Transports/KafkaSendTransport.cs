@@ -33,7 +33,7 @@ internal sealed class KafkaSendTransport(
         ArgumentNullException.ThrowIfNull(envelope);
 
         var body = envelope.ToWireBody(serializer);
-        // Caller headers first, minus the adapter-owned wt-* namespace — a duplicate key would win the decode.
+        // Caller headers first, minus the adapter-owned wod-* namespace — a duplicate key would win the decode.
         var headers = new Headers();
         foreach (var (key, value) in envelope.Headers)
             if (!MessageHeaderConstants.IsAdapterOwned(key))
