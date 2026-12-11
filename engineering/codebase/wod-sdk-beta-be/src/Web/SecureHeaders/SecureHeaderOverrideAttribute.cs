@@ -7,7 +7,7 @@ namespace WoD.Sdk.Beta.Be.Web.SecureHeaders;
 /// </summary>
 /// <param name="name">The header to answer.</param>
 /// <param name="value">The value to send; null removes the header.</param>
-[AttributeUsage(AttributeTargets.Class | AttributeTargets.Method, Inherited = true, AllowMultiple = true)]
+[AttributeUsage(AttributeTargets.Class | AttributeTargets.Method, AllowMultiple = true)]
 public sealed class SecureHeaderOverrideAttribute(string name, string? value) : Attribute
 {
     /// <summary>Gets the header the endpoint answers its own way.</summary>

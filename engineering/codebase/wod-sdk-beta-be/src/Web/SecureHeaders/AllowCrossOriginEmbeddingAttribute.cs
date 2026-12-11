@@ -5,5 +5,5 @@ namespace WoD.Sdk.Beta.Be.Web.SecureHeaders;
 /// <c>Cross-Origin-Resource-Policy: cross-origin</c> instead of <c>same-origin</c>. Reach for it on media, images or
 /// downloads that a native app's web view or another site loads in place; every other endpoint keeps the preset.
 /// </summary>
-[AttributeUsage(AttributeTargets.Class | AttributeTargets.Method, Inherited = true)]
+[AttributeUsage(AttributeTargets.Class | AttributeTargets.Method)]
 public sealed class AllowCrossOriginEmbeddingAttribute : Attribute;

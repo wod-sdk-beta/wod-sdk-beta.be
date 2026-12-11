@@ -17,7 +17,7 @@ namespace WoD.Sdk.Beta.Be.Web.Antiforgery;
 ///     <see cref="ErrorCode"/> and <c>errors[0].property</c> the header name
 /// </remarks>
 /// <param name="action">The action the header must name exactly, such as <c>deploy</c>.</param>
-[AttributeUsage(AttributeTargets.Class | AttributeTargets.Method, AllowMultiple = false)]
+[AttributeUsage(AttributeTargets.Class | AttributeTargets.Method)]
 public sealed class RequireActionHeaderAttribute(string action) : Attribute, IResourceFilter
 {
     /// <summary>The field-error code a refused request carries.</summary>

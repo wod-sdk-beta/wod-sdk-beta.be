@@ -10,7 +10,7 @@ namespace WoD.Sdk.Beta.Be.Web.ProblemDetails;
 /// <see cref="DocumentResponsesExtensions.WithDocumentResponses{TBuilder}(TBuilder)"/> on an endpoint, a route group
 /// or <c>MapControllers()</c>. An unhandled exception on a marked endpoint still answers ProblemDetails.
 /// </summary>
-[AttributeUsage(AttributeTargets.Class | AttributeTargets.Method, AllowMultiple = false, Inherited = true)]
+[AttributeUsage(AttributeTargets.Class | AttributeTargets.Method)]
 public sealed class DocumentResponsesAttribute : Attribute, ISkipStatusCodePagesMetadata
 {
 }
