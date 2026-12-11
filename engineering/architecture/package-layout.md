@@ -181,10 +181,15 @@ Adding a published package (first done for the kernel, `10.0.77-beta`), all in o
 6. Add its row to [package-registry.md](package-registry.md) and update the count above.
 7. Check locally: a Release pack of every project, then `scripts/verify-release-packages.sh`.
 
-- No NuGet step: trusted publishing creates a new id on the first push.
-- Unlisting: `gh workflow run publish.yml -f unlist=10.0.85-beta` (the family) or `-f unlist='<id>@<version> …'` releases
-  nothing and unlists those versions through `scripts/unlist-packages.sh`; the policy carries the unlist scope, and
-  relisting stays in nuget.org's web UI.
+- No registry step: the first push of the workflow's `GITHUB_TOKEN` creates a new id in the `wod-sdk-beta` GitHub
+  Packages feed (`https://nuget.pkg.github.com/wod-sdk-beta/index.json`); no policy or secret exists. Symbol packages
+  stay in the retained Actions artifact.
+- Deleting: GitHub Packages has no unlist. `gh workflow run publish.yml -f unlist=10.0.85-beta` (the family) or
+  `-f unlist='<id>@<version> …'` releases nothing and deletes those versions through `scripts/unlist-packages.sh`; a
+  deleted version cannot be restored and its number cannot be pushed again.
+- Recovery after a failed publish: the bump is pushed only after the publish, so main still holds the old version;
+  `gh workflow run publish.yml` with no `unlist` releases again with no source change, and `--skip-duplicate` skips
+  any package already pushed at that number.
 - Types moved out of core also get a `[TypeForwardedTo]` line in `src/Properties/KernelTypeForwarders.cs`.
 - A companion package with a `ProjectReference` to core (`Testing.Data`, `Testing.Integrations`, `Testing.Messaging`)
   adds `<FrameworkReference Include="Microsoft.AspNetCore.App" />`, or restore fails with `NU1109`: core pulls DI

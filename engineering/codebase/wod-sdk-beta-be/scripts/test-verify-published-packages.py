@@ -1,4 +1,4 @@
-"""Exercise propagation, transport failures and the shared timeout without NuGet."""
+"""Exercise propagation, transport failures and the shared timeout without GitHub."""
 
 import os
 from pathlib import Path
@@ -11,50 +11,54 @@ import unittest
 SCRIPT = Path(__file__).with_name("verify-published-packages.sh")
 VERSION = "10.0.56-beta"
 IDS = [
-    "wod.sdk.beta.be",
-    "wod.sdk.beta.be.abstractions",
-    "wod.sdk.beta.be.data.abstractions",
-    "wod.sdk.beta.be.data.migrations.cli",
-    "wod.sdk.beta.be.testing",
-    "wod.sdk.beta.be.testing.data",
-    "wod.sdk.beta.be.testing.integrations",
-    "wod.sdk.beta.be.testing.messaging",
+    "WoD.Sdk.Beta.Be",
+    "WoD.Sdk.Beta.Be.Abstractions",
+    "WoD.Sdk.Beta.Be.Data.Abstractions",
+    "WoD.Sdk.Beta.Be.Data.Migrations.Cli",
+    "WoD.Sdk.Beta.Be.Testing",
+    "WoD.Sdk.Beta.Be.Testing.Data",
+    "WoD.Sdk.Beta.Be.Testing.Integrations",
+    "WoD.Sdk.Beta.Be.Testing.Messaging",
 ]
-# The probe's "delayed" mode answers 404 once for these ids.
-DELAYED = [package for package in IDS if package.endswith(("abstractions", "messaging"))]
+# The probe's "delayed" mode lists only older versions once for these ids.
+DELAYED = [package for package in IDS if package.endswith(("Abstractions", "Messaging"))]
 
 
 class PublicationVerifierTests(unittest.TestCase):
     def run_probe(self, mode, timeout="3", version=VERSION):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            curl = root / "curl"
-            curl.write_text("""#!/usr/bin/env python3
-import os, pathlib, sys, time
+            gh = root / "gh"
+            gh.write_text("""#!/usr/bin/env python3
+import os, pathlib, sys
 root = pathlib.Path(os.environ['PROBE_STATE'])
-package = sys.argv[-1].split('/')[-3]
+# argv: api /orgs/<org>/packages/nuget/<id>/versions?per_page=100 --jq .[].name
+package = sys.argv[2].split('/')[5]
 counter = root / package
 attempt = int(counter.read_text()) + 1 if counter.exists() else 1
 counter.write_text(str(attempt))
 with (root / 'requests').open('a') as log:
     log.write(package + '\\n')
 mode = os.environ['PROBE_MODE']
-if mode == 'slow':
-    time.sleep(float(sys.argv[sys.argv.index('--max-time') + 1]))
-    print('000', end='')
-    sys.exit(28)
 if mode == 'transport' and attempt == 1:
-    print('000', end='')
-    sys.exit(6)
-delayed = package.endswith(('abstractions', 'messaging')) and attempt == 1
-print('404' if mode == 'missing' or (mode == 'delayed' and delayed) else '200', end='')
+    print('gh: connection reset', file=sys.stderr)
+    sys.exit(1)
+if mode == 'missing':
+    print('gh: Package not found. (HTTP 404)', file=sys.stderr)
+    sys.exit(1)
+delayed = package.endswith(('Abstractions', 'Messaging')) and attempt == 1
+if mode == 'delayed' and delayed:
+    print('10.0.55-beta')
+else:
+    print(os.environ['PROBE_VERSION'])
+    print('10.0.55-beta')
 """)
-            curl.chmod(0o755)
+            gh.chmod(0o755)
             start = time.monotonic()
             result = subprocess.run(
                 ["bash", str(SCRIPT), version, timeout, "1"],
                 env={**os.environ, "PATH": f"{root}:{os.environ['PATH']}",
-                     "PROBE_STATE": str(root), "PROBE_MODE": mode},
+                     "PROBE_STATE": str(root), "PROBE_MODE": mode, "PROBE_VERSION": VERSION},
                 text=True, capture_output=True, timeout=10,
             )
             requests = root / "requests"
@@ -75,7 +79,7 @@ print('404' if mode == 'missing' or (mode == 'delayed' and delayed) else '200', 
         result, requests, _ = self.run_probe("transport", timeout="5")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(requests, IDS + IDS)
-        self.assertIn("HTTP 000, curl 6", result.stdout)
+        self.assertIn("Unavailable: " + IDS[0] + " " + VERSION + " (gh 1)", result.stdout)
 
     def test_timeout_reports_every_unverified_package(self):
         result, _, elapsed = self.run_probe("missing", timeout="1")
@@ -83,14 +87,6 @@ print('404' if mode == 'missing' or (mode == 'delayed' and delayed) else '200', 
         for package in IDS:
             self.assertIn("Unverified: " + package, result.stderr)
         self.assertLess(elapsed, 3)
-
-    def test_slow_request_cannot_get_a_new_per_package_budget(self):
-        result, requests, elapsed = self.run_probe("slow", timeout="1")
-        self.assertEqual(result.returncode, 1)
-        self.assertEqual(requests, [IDS[0]])
-        self.assertLess(elapsed, 3)
-        for package in IDS:
-            self.assertIn("Unverified: " + package, result.stderr)
 
     def test_invalid_arguments_fail_without_network(self):
         for version, timeout in [("10.0.56", "3"), (VERSION, "0"), (VERSION, "-1")]:

@@ -1,7 +1,7 @@
 name: publish
 
 # Beta-forever: every push to main creates a local version-bump commit and tag,
-# tests and verifies its packages, publishes to nuget.org, then pushes that commit and tag.
+# tests and verifies its packages, publishes to GitHub Packages, then pushes that commit and tag.
 #
 # Every `run:` step below executes from the code dir — `defaults.run.working-directory:
 # engineering/codebase/wod-sdk-beta-be` (per conventions/development/repo/structure/
@@ -14,7 +14,11 @@ name: publish
 #   -beta      → prerelease label (the mono-lib pulls prerelease deps → NU5104 on a stable id)
 #
 # The bump commit carries [skip ci] so it never re-triggers this workflow (no publish loop).
-# A manual dispatch with `unlist` releases nothing: job unlist hides those versions on nuget.org (scripts/unlist-packages.sh).
+# A manual dispatch with `unlist` releases nothing: job unlist deletes those versions from GitHub Packages, which has no
+# unlist (scripts/unlist-packages.sh). A dispatch with no `unlist` releases like a push, with no source change needed:
+# that is the recovery after a failed publish.
+#
+# GitHub Packages takes the workflow's own GITHUB_TOKEN, so the repository stores no token and no policy exists.
 
 on:
   push:
@@ -22,13 +26,13 @@ on:
   workflow_dispatch:
     inputs:
       unlist:
-        description: 'Unlist instead of releasing: a family version (10.0.85-beta) or space-separated <id>@<version> pairs'
+        description: 'Delete instead of releasing: a family version (10.0.85-beta) or space-separated <id>@<version> pairs'
         required: false
         default: ''
 
 permissions:
   contents: write          # commit the version bump back to main
-  id-token: write          # mint the OIDC token for NuGet Trusted Publishing
+  packages: write          # push to GitHub Packages and read the versions back
 
 concurrency:
   group: publish
@@ -116,27 +120,25 @@ jobs:
           path: engineering/codebase/wod-sdk-beta-be/artifacts
           if-no-files-found: error
 
-      - name: Authenticate to NuGet (Trusted Publishing)   # OIDC → short-lived API key, no stored secret
-        uses: NuGet/login@v1
-        id: nuget-login
-        with:
-          user: MaxDev
-
-      - name: Push to nuget.org   # the adjacent .snupkg is pushed automatically
-        run: dotnet nuget push "artifacts/*.nupkg" -s https://api.nuget.org/v3/index.json -k ${{ steps.nuget-login.outputs.NUGET_API_KEY }} --skip-duplicate
+      # The symbol packages (*.snupkg) stay in the retained artifact: GitHub Packages takes no symbol packages.
+      - name: Push to GitHub Packages
+        env:
+          GITHUB_PACKAGES_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: dotnet nuget push "artifacts/*.nupkg" -s https://nuget.pkg.github.com/wod-sdk-beta/index.json -k "$GITHUB_PACKAGES_TOKEN" --skip-duplicate
 
       - name: Push release commit and tag
         run: |
           git push --follow-tags
 
       - name: Verify published version and tag
-        timeout-minutes: 17
+        timeout-minutes: 7
         env:
+          GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.bump.outputs.version }}
           REVISION: ${{ steps.bump.outputs.revision }}
         run: |
           # GitHub can serve the old ref list for a few seconds after the push, so read it until it settles.
-          for attempt in 1 2 3 4 5 6; do
+          for _ in 1 2 3 4 5 6; do
             PUBLISHED_REVISION=$(git ls-remote --tags origin "refs/tags/v$VERSION^{}" | cut -f1)
             [ "$PUBLISHED_REVISION" = "$REVISION" ] && break
             sleep 10
@@ -147,30 +149,26 @@ jobs:
           fi
           bash scripts/verify-published-packages.sh "$VERSION"
 
-  # Unlisting hides versions from search and new restores; existing restores keep working, relisting is the web UI's.
+  # GitHub Packages has no unlist, so a version is deleted for good and its number cannot be pushed again.
   unlist:
+    name: delete
     if: ${{ inputs.unlist }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write          # delete package versions
     defaults:
       run:
         working-directory: engineering/codebase/wod-sdk-beta-be
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-dotnet@v6
-        with:
-          global-json-file: engineering/codebase/wod-sdk-beta-be/global.json
-
-      - name: Authenticate to NuGet (Trusted Publishing)   # the policy carries the unlist scope
-        uses: NuGet/login@v1
-        id: nuget-login
-        with:
-          user: MaxDev
-
-      - name: Unlist
+      - name: Delete
         env:
-          NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
+          GH_TOKEN: ${{ github.token }}
           SELECTION: ${{ inputs.unlist }}
-        # Word splitting is intended: the script validates every token before it touches nuget.org.
-        run: bash scripts/unlist-packages.sh $SELECTION
+        # The selection splits into tokens without globbing; the script validates every token before it reaches the API.
+        run: |
+          read -r -a selection <<< "$SELECTION"
+          bash scripts/unlist-packages.sh "${selection[@]}"
