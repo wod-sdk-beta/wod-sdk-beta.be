@@ -15,13 +15,15 @@ services.AddRequestLimits(o =>
 ```
 
 Called automatically by `AddProxyAwareHosting()` (and therefore by `AddApiDefaults()`) so the shipped
-`UseRequestDecompression` never runs unbounded — `MaxRequestBodySize` caps the **compressed** input the decompressor reads.
+`UseRequestDecompression` never runs unbounded — `MaxRequestBodySize` caps the **compressed** input the decompressor reads
+and the **decompressed** body it produces.
 
 ## Notes
 
 - Kestrel-only (configures `KestrelServerOptions.Limits`); no effect under IIS/HTTP.sys in-process.
-- `MaxRequestBodySize` bounds the compressed request; a per-endpoint hard cap on **decompressed** output (for extreme
-  high-ratio bombs) is a follow-up — read bodies with a bounded reader where that matters.
+- One limit bounds both bodies: the decompression middleware reads Kestrel's `MaxRequestBodySize` and answers `413` once
+  the inflated body passes it, so a small gzip, deflate or brotli body cannot inflate past the cap
+  (`RequestDecompressionLimitTests`). `MaxRequestBodySizeBytes = null` leaves both unbounded.
 
 ## See also
 

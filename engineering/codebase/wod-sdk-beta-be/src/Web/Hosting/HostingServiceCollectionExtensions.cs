@@ -56,7 +56,7 @@ public static class HostingServiceCollectionExtensions
         }
 
         services.PostConfigure<HostFilteringOptions>(o => AppendProbeHosts(o, probes));
-        services.AddRequestLimits();       // bound the (compressed) input UseRequestDecompression will read
+        services.AddRequestLimits();       // bound the body UseRequestDecompression reads and inflates
         services.AddRequestDecompression();
         return services;
     }
