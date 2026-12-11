@@ -36,6 +36,7 @@ The package layers in three tiers:
 | `IRowVersioned` | `RowVersion` | `…Data.EntityFrameworkCore.SqlServer` |
 | `IHasXmin` | `Xmin` | `…Data.EntityFrameworkCore.Postgres` |
 | `IVersioned` | `Version` | `…Data.EntityFrameworkCore` (any provider) |
+| `SystemUser` (static) | `Id` — the fixed actor id of a write no person made: a seed, a sync, a worker | `SystemCurrentUserService` in `…Data.EntityFrameworkCore.Audit`, via `AddEfCoreAuditInterceptor<SystemCurrentUserService>()` |
 
 ## Usage
 

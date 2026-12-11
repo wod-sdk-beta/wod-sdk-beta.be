@@ -19,7 +19,7 @@ public static class AuditServiceCollectionExtensions
         return services.AddEfInterceptor<AuditInterceptor>();
     }
 
-    /// <summary>Registers the audit interceptor and a custom <typeparamref name="TCurrentUser"/> implementation for current-user resolution.</summary>
+    /// <summary>Registers the audit interceptor and a custom <typeparamref name="TCurrentUser"/> implementation for current-user resolution; a seed, sync or worker host passes <see cref="SystemCurrentUserService"/>.</summary>
     /// <typeparam name="TCurrentUser">The current-user service implementation to register.</typeparam>
     /// <param name="services">The service collection to configure.</param>
     public static IServiceCollection AddEfCoreAuditInterceptor<TCurrentUser>(this IServiceCollection services)

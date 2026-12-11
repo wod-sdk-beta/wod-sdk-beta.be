@@ -1,5 +1,6 @@
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
+using WoD.Sdk.Beta.Be.Data.Abstractions;
 using WoD.Sdk.Beta.Be.Data.EntityFrameworkCore.Audit;
 using WoD.Sdk.Beta.Be.Data.EntityFrameworkCore.SoftDelete;
 using WoD.Sdk.Beta.Be.Data.Tests.Harness;
@@ -42,6 +43,26 @@ public sealed class AuditTraitTests(DataTestDb testDb) : RelationalTestBase<Data
         stored.Name.Should().Be("second");
         stored.CreatedAt.Should().Be(Start);              // stamped once on insert, never moved by the update
         stored.UpdatedAt.Should().Be(Start.AddHours(1));  // the update stamps its own time
+    }
+
+    [Fact]
+    public async Task The_system_user_is_the_deleter_of_a_delete_no_person_made()
+    {
+        var clock = new ManualTimeProvider(Start);
+        var id = await InsertSoftWidgetAsync(clock);
+
+        clock.Now = Start.AddHours(1);
+        await using (var delete = NewContext(clock, new SystemCurrentUserService()))
+        {
+            var widget = await delete.SoftWidgets.SingleAsync(row => row.Id == id);
+            delete.SoftWidgets.Remove(widget);
+            await delete.SaveChangesAsync();
+        }
+
+        await using var read = NewContext(clock, Actor);
+        var stored = await read.SoftWidgets.IgnoreQueryFilters().AsNoTracking().SingleAsync(row => row.Id == id);
+        SystemUser.Id.Should().NotBe(Guid.Empty).And.NotBe(Actor);
+        stored.DeletedBy.Should().Be(SystemUser.Id); // never a label such as "system": the fixed id
     }
 
     [Fact]
@@ -138,12 +159,13 @@ public sealed class AuditTraitTests(DataTestDb testDb) : RelationalTestBase<Data
         return id;
     }
 
-    private DataTestDbContext NewContext(TimeProvider clock, Guid? actor = null)
+    private DataTestDbContext NewContext(TimeProvider clock, Guid? actor = null) => NewContext(clock, new FixedCurrentUser(actor));
+
+    private DataTestDbContext NewContext(TimeProvider clock, ICurrentUserService user)
     {
         var builder = new DbContextOptionsBuilder<DataTestDbContext>();
         TestDb.ApplyProvider(builder);
 
-        var user = new FixedCurrentUser(actor);
         builder.AddInterceptors(new AuditInterceptor(clock, user), new SoftDeleteInterceptor(clock, user)); // audit first, as the DI registration order runs them
         return new DataTestDbContext(builder.Options);
     }
