@@ -4,6 +4,7 @@
 
 Namespace: `WoD.Sdk.Beta.Be.Data.EntityFrameworkCore.Repositories`
 Contracts: `WoD.Sdk.Beta.Be.Data.Abstractions` (`IRepository<TEntity, TId>`, `IReadRepository<TEntity, TId>` — zero-dep).
+Every write returns a `Result` and starts with the entity's validator — see [Write guard](#write-guard).
 
 ## Why these verbs
 
@@ -19,15 +20,28 @@ Task<TEntity?>              GetByIdAsync(TId id, ct);
 Task<IReadOnlyList<TEntity>> GetAllAsync(ct);
 Task<bool>                  ExistsAsync(TId id, ct);
 Task<int>                   CountAsync(ct);
-// write
-Task<TEntity> CreateAsync(TEntity e, ct);          // returns the entity (store-generated values populated)
-Task          CreateRangeAsync(IEnumerable<TEntity> es, ct);
-Task          UpdateAsync(TEntity e, ct);
-Task          DeleteAsync(TEntity e, ct);
-Task<bool>    DeleteByIdAsync(TId id, ct);          // false if no such row
+// write — each returns a Result; create, create-range and update validate first
+Task<Result<TEntity>> CreateAsync(TEntity e, ct);        // the entity on success (store-generated values populated)
+Task<Result>          CreateRangeAsync(IEnumerable<TEntity> es, ct);
+Task<Result>          UpdateAsync(TEntity e, ct);
+Task<Result>          DeleteAsync(TEntity e, ct);
+Task<Result<bool>>    DeleteByIdAsync(TId id, ct);       // true when a row was removed, false if no such row
 ```
 
 Entities must implement `IEntityWithId<TId>`. Reads honor global query filters (e.g. the SDK soft-delete filter). Each write persists immediately (`SaveChangesAsync`).
+
+## Write guard
+
+The repository takes the entity's `IValidator<TEntity>` (the SDK contract, not FluentValidation) and runs it first in `CreateAsync`, `CreateRangeAsync` and `UpdateAsync`. A failure comes back as a failed `Result` carrying the validator's `ValidationError`, and nothing is written; deletes run no validator.
+
+```csharp
+var result = await repository.CreateAsync(product, ct);
+return result.Match(created => Ok(created), error => Problem(error));   // error is the ValidationError
+```
+
+`CreateRangeAsync` validates every entity before writing any. When one is invalid the whole batch is rejected with one `ValidationError` whose field errors carry the entity's index in their path — `[1].Name` for the second entity's `Name`.
+
+Validation is required. The registrations (`AddEfRepositories`, `AddEfWriteRepositories`, `AddEfRepository`) resolve the validator from the container, and resolving a repository for an entity with no registered `IValidator<TEntity>` throws an `InvalidOperationException` that names the entity and says to register its validator. `AddFluentValidatorsFromAssemblies()` registers `IValidator<>` for every entity. A repository built by hand takes the validator as its second constructor argument.
 
 ## Tracked writes
 
@@ -38,7 +52,7 @@ property-level change tracking without calling `DbSet.Update`.
 ```csharp
 var product = await repository.GetByIdAsync(id, ct);
 product!.Name = request.Name;
-await repository.UpdateAsync(product, ct);
+var result = await repository.UpdateAsync(product, ct);   // a failed Result carries the ValidationError
 ```
 
 Do not pass `product with { Name = request.Name }` while `product` is tracked. The repository rejects that
@@ -55,7 +69,7 @@ builder.Services.AddEfRepositories<AppDb>();
 
 public sealed class ProductsService(IRepository<Product, Guid> repo)
 {
-    public Task<Product> Add(Product p, CancellationToken ct) => repo.CreateAsync(p, ct);
+    public Task<Result<Product>> Add(Product p, CancellationToken ct) => repo.CreateAsync(p, ct);
     public Task<Product?> Find(Guid id, CancellationToken ct) => repo.GetByIdAsync(id, ct);
 }
 ```
@@ -65,7 +79,7 @@ public sealed class ProductsService(IRepository<Product, Guid> repo)
 Subclass for entity-specific reads, then register the concrete type:
 
 ```csharp
-public sealed class ProductRepository(AppDb db) : EfRepository<Product, Guid>(db)
+public sealed class ProductRepository(AppDb db, IValidator<Product> validator) : EfRepository<Product, Guid>(db, validator)
 {
     public Task<List<Product>> InStock(CancellationToken ct) =>
         Set.Where(p => p.Stock > 0).ToListAsync(ct);

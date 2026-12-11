@@ -7,7 +7,7 @@ Holds the helpers that need the core mono-lib (migrator engine, connection facto
 ## Layout
 
 - `Migrations/` — `MigratorHarness` (the DI-graph-under-test + history/table/index assertions, Postgres + SQLite, filesystem + embedded sources), `MigratorPostgresFixture` (drop-schema reset for migrator suites — the opposite of base `PostgresFixture`'s Respawn reset), `MigratorTestBase` (drop-per-test filesystem convenience), `MigrationsWorkspace`, `MigrationHistoryRow`, and `DisableBespokeMigrator()` (no-op migrator for non-Docker tiers); `AssertIdempotentAsync` (the idempotency mode), `Lint/` (`MigrationLint`: expand-only, lock risk, published tables) and `Verbs/` (`MigrateVerbHarness`: an image's `app migrate` verbs in process) — the migrations tier and the image E2E tier.
-- `Repositories/` — `InMemoryRepository<TEntity, TId>`: the `IRepository` contract over a `Rows` list, matched by id, for unit tiers with no database.
+- `Repositories/` — `InMemoryRepository<TEntity, TId>`: the `IRepository` contract over a `Rows` list, matched by id, for unit tiers with no database. It takes the entity's `IValidator<TEntity>` and guards `CreateAsync`, `CreateRangeAsync` and `UpdateAsync` as the real repositories do: an invalid entity returns its `ValidationError` and stores nothing (`Rows` seeds past the guard).
 - `EntityFrameworkCore/` — `RemoveAllForDbContext<T>` + `RepointDbContext<T>` to swap an app's EF provider onto a test provider.
 - `Architecture/` — `MappedEntityNamingTestBase`: fails, listing every offender, when an entity type a `DbContext` maps does not end with `Entity`; builds the model without opening a connection. See [Architecture.md](Architecture/Architecture.md).
 

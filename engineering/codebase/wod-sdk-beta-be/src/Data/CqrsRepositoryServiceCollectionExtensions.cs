@@ -17,6 +17,7 @@ public static class CqrsRepositoryServiceCollectionExtensions
     /// Wire the read/write split for a single entity: <see cref="IReadRepository{TEntity, TId}"/> → Dapper,
     /// <see cref="IWriteRepository{TEntity, TId}"/> → EF Core over <typeparamref name="TContext"/>.
     /// </summary>
+    /// <remarks>Every write validates first, so resolving <see cref="IWriteRepository{TEntity, TId}"/> needs an <see cref="Foundation.Validation.IValidator{T}"/> registered for <typeparamref name="TEntity"/>; without one resolution fails with an <see cref="InvalidOperationException"/> naming the entity. The read side is read-only and resolves without a validator.</remarks>
     /// <typeparam name="TEntity">The entity type.</typeparam>
     /// <typeparam name="TId">The primary-key type.</typeparam>
     /// <typeparam name="TContext">The DbContext backing the write side.</typeparam>

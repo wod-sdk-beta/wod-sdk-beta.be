@@ -36,6 +36,9 @@ PostgreSQL `IHasXmin` reads explicitly select `xmin`. Insert/update property lis
 store-generated column. Insert does not refresh its value: re-read before EF attachment.
 The scalar Dapper-read → attach unchanged → mutate → EF-save path is tested against PostgreSQL.
 
+Every generated write returns a `Result`; `CreateAsync`, `CreateRangeAsync` and `UpdateAsync` run the entity's `IValidator<TEntity>` first and return its `ValidationError` without writing
+([write guard](Repositories/repositories.md#write-guard)).
+
 Generated `UpdateAsync` and `DeleteAsync(entity)` check the entity's concurrency token and raise
 `ConcurrencyConflictException` (mapped to 409) when another writer got there first:
 

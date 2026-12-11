@@ -185,7 +185,7 @@ publication was recorded in the adoption track. Consumer upgrades are separate.
 | `WoD.Sdk.Beta.Be.Data.EntityFrameworkCore.NamingConventions` | `UseSnakeCase/LowerCase/CamelCase/UpperSnakeCaseNamingConvention` | scaffold |
 | `WoD.Sdk.Beta.Be.Data.EntityFrameworkCore.Json` | `JsonValueConverter<T>` + `JsonValueComparer<T>` + `HasJsonConversion()` PropertyBuilder ext | scaffold |
 | `WoD.Sdk.Beta.Be.Data.EntityFrameworkCore` (Naming) | `EnumCaseConverter<TEnum>` (reversible string enum via `Naming`) + `HasEnumStringConversion()` PropertyBuilder ext | scaffold |
-| `WoD.Sdk.Beta.Be.Data.EntityFrameworkCore` (Repositories) | `EfRepository<TEntity,TId>` (thin CRUD) + `AddEfRepositories<TContext>` / `AddEfRepository<TRepo,TEntity,TId>` DI helpers | scaffold |
+| `WoD.Sdk.Beta.Be.Data.EntityFrameworkCore` (Repositories) | `EfRepository<TEntity,TId>` (thin CRUD; each write returns a `Result` and starts with the entity's `IValidator<TEntity>` guard) + `AddEfRepositories<TContext>` / `AddEfRepository<TRepo,TEntity,TId>` DI helpers | scaffold |
 | `WoD.Sdk.Beta.Be.Data.EntityFrameworkCore.Bulk` | EFCore.BulkExtensions re-export (BulkInsert/Update/Delete) | scaffold |
 | `WoD.Sdk.Beta.Be.Data.EntityFrameworkCore.Triggered` | `UseTriggersConventional` + `AddTriggersFromAssemblies` | scaffold |
 | `WoD.Sdk.Beta.Be.Data.EntityFrameworkCore.Projectables` | `UseProjectablesConventional` — `[Projectable]` computed properties | scaffold |

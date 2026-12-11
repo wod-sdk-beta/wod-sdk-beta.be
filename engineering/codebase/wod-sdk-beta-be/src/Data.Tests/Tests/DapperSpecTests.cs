@@ -32,7 +32,7 @@ public sealed class DapperSpecTests(DataTestDb testDb)
     {
         await using var source = NpgsqlDataSource.Create(TestDb.ConnectionString);
         await PrepareTableAsync(source);
-        var repository = new DapperRepository<CatalogItem, Guid>(new DataSourceConnectionFactory(source), new SqlNamingOptions(), specs: Specs);
+        var repository = new DapperRepository<CatalogItem, Guid>(new DataSourceConnectionFactory(source), TestValidators.Accepting<CatalogItem>(), new SqlNamingOptions(), specs: Specs);
 
         var item = new CatalogItem { Id = Guid.NewGuid(), Title = "Lamp", PriceMinor = 1999, Notes = "kept in memory only" };
         await repository.CreateAsync(item);
@@ -64,10 +64,11 @@ public sealed class DapperSpecTests(DataTestDb testDb)
         var factory = new DataSourceConnectionFactory(source);
         var composite = new EntitySpecRegistry().Add<CatalogItem>(builder => builder.HasKey(item => item.Id, item => item.Title));
 
-        FluentActions.Invoking(() => new DapperRepository<CatalogItem, Guid>(factory, new SqlNamingOptions(), specs: composite))
+        FluentActions.Invoking(() => new DapperRepository<CatalogItem, Guid>(factory, TestValidators.Accepting<CatalogItem>(), new SqlNamingOptions(), specs: composite))
             .Should().Throw<UnsupportedSpecException>().Which.Features.Should().ContainSingle(feature => feature.Contains("keys on Id", StringComparison.Ordinal));
         FluentActions.Invoking(() => new DapperRepository<CatalogItem, Guid>(
                 factory,
+                TestValidators.Accepting<CatalogItem>(),
                 new SqlNamingOptions(),
                 specs: composite,
                 specOptions: Options.Create(new EntitySpecOptions { Unsupported = UnsupportedSpecMode.Skip })))

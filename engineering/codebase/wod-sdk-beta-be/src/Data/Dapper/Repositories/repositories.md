@@ -4,6 +4,7 @@
 
 Namespace: `WoD.Sdk.Beta.Be.Data.Dapper.Repositories`
 Contracts: `IRepository<TEntity, TId>` / `IReadRepository<TEntity, TId>` (same as EF — interchangeable at the call site).
+Every write returns a `Result` and starts with the entity's validator — see [Write guard](#write-guard).
 
 ## Requirements
 
@@ -27,12 +28,22 @@ builder.Services.AddDapperRepository<Product, Guid>();
 
 public sealed class ProductsService(IRepository<Product, Guid> repo)
 {
-    public Task<Product>  Add(Product p, CancellationToken ct) => repo.CreateAsync(p, ct);
-    public Task<Product?> Find(Guid id, CancellationToken ct)  => repo.GetByIdAsync(id, ct);
+    public Task<Result<Product>> Add(Product p, CancellationToken ct) => repo.CreateAsync(p, ct);
+    public Task<Product?>        Find(Guid id, CancellationToken ct)  => repo.GetByIdAsync(id, ct);
 }
 ```
 
 `AddDapperRepository` calls `AddDapperConventions()` for you (idempotent) — so snake_case columns bind to PascalCase properties. Without it, multi-word columns silently read as defaults.
+
+## Write guard
+
+The repository takes the entity's `IValidator<TEntity>` (the SDK contract, not FluentValidation) and runs it first in `CreateAsync`, `CreateRangeAsync` and `UpdateAsync`. A failure comes back as a failed `Result` carrying the validator's `ValidationError`, and nothing is written; `DeleteAsync` and `DeleteByIdAsync` run no validator. `DeleteByIdAsync` returns `Result<bool>` — `true` when a row was removed.
+
+`CreateRangeAsync` validates every entity before inserting any. One invalid entity rejects the whole batch with one `ValidationError` whose field errors carry the index in their path — `[1].Name` for the second entity's `Name`.
+
+Validation is required for writes. `AddDapperRepository` and the concrete-subclass overload resolve `IValidator<TEntity>` from the container, and resolving a repository for an entity with no registered validator throws an `InvalidOperationException` that names the entity and says to register its validator. `AddFluentValidatorsFromAssemblies()` registers `IValidator<>` for every entity. A repository built by hand takes the validator as its second constructor argument, after the connection factory.
+
+`AddDapperReadRepository` is the exception: it registers a read-only type that implements `IReadRepository<TEntity, TId>` only, so it needs no validator and a CQRS read side can map projection models that have none. It shares its SELECT code with `DapperRepository` (the soft-delete filter, tenant scope and session join are written once).
 
 ## Generated SQL
 
@@ -53,7 +64,7 @@ Columns come from every public read-write property, cased via `SqlNamingMapper.C
 Subclass and override the exclusion hooks, then register the concrete type:
 
 ```csharp
-public sealed class OrderRepository(IDbConnectionFactory f) : DapperRepository<Order, long>(f)
+public sealed class OrderRepository(IDbConnectionFactory f, IValidator<Order> validator) : DapperRepository<Order, long>(f, validator)
 {
     // DB assigns the id (serial / identity) — keep it out of INSERT
     protected override IReadOnlyCollection<string> ExcludedOnInsert => [nameof(Order.Id)];
@@ -68,7 +79,7 @@ builder.Services.AddDapperRepository<OrderRepository, Order, long>();
 
 Same contracts, swap freely. EF repo for change-tracked write workflows; Dapper repo for the read-heavy hot path (no tracking overhead, raw SQL). Complex queries stay hand-written either way — subclass and add methods. The SDK ships no `IQueryable`/Specification layer (it can't lower to Dapper).
 
-For entities implementing `IHasTenant<string>`, the generic Dapper repository consumes `ITenantContext` when tenancy is registered. It stamps the current tenant on inserts and updates, and adds the tenant predicate to reads, updates and deletes. With no tenant in scope, CRUD is unscoped for explicit system/admin work. Custom repository subclasses that serve tenant-owned rows must pass `ITenantContext` to the three-argument base constructor; hand-written SQL must add the same predicate itself.
+For entities implementing `IHasTenant<string>`, the generic Dapper repository consumes `ITenantContext` when tenancy is registered. It stamps the current tenant on inserts and updates, and adds the tenant predicate to reads, updates and deletes. With no tenant in scope, CRUD is unscoped for explicit system/admin work. Custom repository subclasses that serve tenant-owned rows must pass `ITenantContext` to the base constructor that takes the validator, naming and tenant context; hand-written SQL must add the same predicate itself.
 
 ## Provider notes
 

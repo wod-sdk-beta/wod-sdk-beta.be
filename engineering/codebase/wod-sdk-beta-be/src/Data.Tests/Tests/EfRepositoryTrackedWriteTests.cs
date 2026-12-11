@@ -2,6 +2,7 @@ using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using WoD.Sdk.Beta.Be.Data.Abstractions;
 using WoD.Sdk.Beta.Be.Data.EntityFrameworkCore.Repositories;
+using WoD.Sdk.Beta.Be.Data.Tests.Harness;
 
 namespace WoD.Sdk.Beta.Be.Data.Tests.Tests;
 
@@ -48,7 +49,7 @@ public sealed class EfRepositoryTrackedWriteTests
         var entity = new TrackedEntity { Id = Guid.NewGuid(), Name = "before", Version = 7 };
         context.Attach(entity);
         entity.Name = "after";
-        var repository = new EfRepository<TrackedEntity, Guid>(context);
+        var repository = new EfRepository<TrackedEntity, Guid>(context, TestValidators.Accepting<TrackedEntity>());
 
         await repository.UpdateAsync(entity);
 
@@ -65,7 +66,7 @@ public sealed class EfRepositoryTrackedWriteTests
         var original = new TrackedEntity { Id = Guid.NewGuid(), Name = "before", Version = 7 };
         context.Attach(original);
         var replacement = original with { Name = "after" };
-        var repository = new EfRepository<TrackedEntity, Guid>(context);
+        var repository = new EfRepository<TrackedEntity, Guid>(context, TestValidators.Accepting<TrackedEntity>());
 
         var act = () => repository.UpdateAsync(replacement);
 
@@ -80,7 +81,7 @@ public sealed class EfRepositoryTrackedWriteTests
     {
         await using var context = new TrackingContext();
         var detached = new TrackedEntity { Id = Guid.NewGuid(), Name = "after", Version = 7 };
-        var repository = new EfRepository<TrackedEntity, Guid>(context);
+        var repository = new EfRepository<TrackedEntity, Guid>(context, TestValidators.Accepting<TrackedEntity>());
 
         await repository.UpdateAsync(detached);
 

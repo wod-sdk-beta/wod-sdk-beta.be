@@ -1,10 +1,16 @@
 using Microsoft.EntityFrameworkCore;
 using WoD.Sdk.Beta.Be.Data.Abstractions;
+using WoD.Sdk.Beta.Be.Data.Extensions;
+using WoD.Sdk.Beta.Be.Foundation.Results;
+using WoD.Sdk.Beta.Be.Foundation.Validation;
 
 namespace WoD.Sdk.Beta.Be.Data.EntityFrameworkCore.Repositories;
 
-/// <summary>Accesses entities through EF Core with eager writes and filtered reads.</summary>
-/// <remarks>The constructor takes the base <see cref="DbContext"/> so the type stays arity-2 and registers as an open generic; in multi-context apps, subclass per context (or register the target context as <see cref="DbContext"/>) — see <c>AddEfRepositories</c>.</remarks>
+/// <summary>Accesses entities through EF Core with eager, validated writes and filtered reads.</summary>
+/// <remarks>
+/// The constructor takes the base <see cref="DbContext"/> so the type stays arity-2 and registers as an open generic; in multi-context apps, subclass per context (or register the target context as <see cref="DbContext"/>) — see <c>AddEfRepositories</c>.
+/// Each create and update runs the entity's <see cref="IValidator{T}"/> first and returns its failure without writing.
+/// </remarks>
 /// <typeparam name="TEntity">The entity type.</typeparam>
 /// <typeparam name="TId">The primary-key type.</typeparam>
 public class EfRepository<TEntity, TId> : IRepository<TEntity, TId>
@@ -17,12 +23,18 @@ public class EfRepository<TEntity, TId> : IRepository<TEntity, TId>
     /// <summary>The entity set for <typeparamref name="TEntity"/>.</summary>
     protected DbSet<TEntity> Set { get; }
 
+    /// <summary>The validator every create and update runs before writing.</summary>
+    protected IValidator<TEntity> Validator { get; }
+
     /// <summary>Initializes the repository over <paramref name="context"/>.</summary>
     /// <param name="context">The underlying context backing all reads and writes.</param>
-    public EfRepository(DbContext context)
+    /// <param name="validator">The entity's validator, which guards every create and update.</param>
+    public EfRepository(DbContext context, IValidator<TEntity> validator)
     {
         ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(validator);
         Context = context;
+        Validator = validator;
         Set = context.Set<TEntity>();
     }
 
@@ -43,26 +55,36 @@ public class EfRepository<TEntity, TId> : IRepository<TEntity, TId>
         => Set.CountAsync(cancellationToken);
 
     /// <inheritdoc />
-    public virtual async Task<TEntity> CreateAsync(TEntity entity, CancellationToken cancellationToken = default)
+    public virtual async Task<Result<TEntity>> CreateAsync(TEntity entity, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entity);
+        if (Validator.Validate(entity) is { } invalid)
+            return Result<TEntity>.Fail(invalid);
+
         await Set.AddAsync(entity, cancellationToken).ConfigureAwait(false);
         await Context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        return entity;
+        return Result<TEntity>.Ok(entity);
     }
 
     /// <inheritdoc />
-    public virtual async Task CreateRangeAsync(IEnumerable<TEntity> entities, CancellationToken cancellationToken = default)
+    public virtual async Task<Result> CreateRangeAsync(IEnumerable<TEntity> entities, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entities);
-        await Set.AddRangeAsync(entities, cancellationToken).ConfigureAwait(false);
+        var batch = entities as IReadOnlyList<TEntity> ?? [.. entities];
+        if (Validator.ValidateEach(batch) is { } invalid)
+            return Result.Fail(invalid);
+
+        await Set.AddRangeAsync(batch, cancellationToken).ConfigureAwait(false);
         await Context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        return Result.Ok();
     }
 
     /// <inheritdoc />
-    public virtual async Task UpdateAsync(TEntity entity, CancellationToken cancellationToken = default)
+    public virtual async Task<Result> UpdateAsync(TEntity entity, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entity);
+        if (Validator.Validate(entity) is { } invalid)
+            return Result.Fail(invalid);
 
         var entry = Context.Entry(entity);
         if (entry.State == EntityState.Detached)
@@ -84,25 +106,27 @@ public class EfRepository<TEntity, TId> : IRepository<TEntity, TId>
         }
 
         await Context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        return Result.Ok();
     }
 
     /// <inheritdoc />
-    public virtual async Task DeleteAsync(TEntity entity, CancellationToken cancellationToken = default)
+    public virtual async Task<Result> DeleteAsync(TEntity entity, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entity);
         Set.Remove(entity);
         await Context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        return Result.Ok();
     }
 
     /// <inheritdoc />
-    public virtual async Task<bool> DeleteByIdAsync(TId id, CancellationToken cancellationToken = default)
+    public virtual async Task<Result<bool>> DeleteByIdAsync(TId id, CancellationToken cancellationToken = default)
     {
         var entity = await GetByIdAsync(id, cancellationToken).ConfigureAwait(false);
         if (entity is null)
-            return false;
+            return Result<bool>.Ok(false);
 
         Set.Remove(entity);
         await Context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        return true;
+        return Result<bool>.Ok(true);
     }
 }

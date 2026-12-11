@@ -5,6 +5,8 @@ using Microsoft.Extensions.DependencyInjection;
 using WoD.Sdk.Beta.Be.Data.Abstractions;
 using WoD.Sdk.Beta.Be.Data.Dapper;
 using WoD.Sdk.Beta.Be.Data.Dapper.Repositories;
+using WoD.Sdk.Beta.Be.Data.Tests.Harness;
+using WoD.Sdk.Beta.Be.Foundation.Results;
 using WoD.Sdk.Beta.Be.Tenancy.Core;
 
 namespace WoD.Sdk.Beta.Be.Data.Tests.Tests;
@@ -30,10 +32,11 @@ public sealed class DapperTenantScopeTests
             var factory = new SqliteConnectionFactory(connectionString);
             var naming = new SqlNamingOptions();
             var tenant = new AmbientTenantContext();
-            var unscoped = new DapperRepository<TenantEntity, long>(factory, naming);
+            var unscoped = new DapperRepository<TenantEntity, long>(factory, TestValidators.Accepting<TenantEntity>(), naming);
             var services = new ServiceCollection();
             services.AddSingleton<IDbConnectionFactory>(factory);
             services.AddSingleton<ITenantContext>(tenant);
+            services.AddSingleton(TestValidators.Accepting<TenantEntity>());
             services.AddDapperRepository<TenantEntity, long>();
             await using var provider = services.BuildServiceProvider();
             var scoped = provider.GetRequiredService<IRepository<TenantEntity, long>>();
@@ -51,7 +54,7 @@ public sealed class DapperTenantScopeTests
             (await scoped.ExistsAsync(2)).Should().BeFalse();
 
             await scoped.UpdateAsync(new TenantEntity { Id = 2, TenantId = "tenant-b", Value = "stolen" });
-            (await scoped.DeleteByIdAsync(2)).Should().BeFalse();
+            (await scoped.DeleteByIdAsync(2)).Should().BeOfType<Result<bool>.Success>().Which.Value.Should().BeFalse();
 
             tenant.Set("tenant-b");
             (await scoped.GetByIdAsync(2)).Should().NotBeNull();

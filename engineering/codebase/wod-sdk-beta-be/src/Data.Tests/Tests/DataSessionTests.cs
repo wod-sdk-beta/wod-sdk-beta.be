@@ -258,6 +258,7 @@ public sealed class DataSessionTests(DataTestDb testDb)
         services.AddSingleton<IDbConnectionFactory>(provider =>
             new DataSourceConnectionFactory(provider.GetRequiredService<NpgsqlDataSource>()));
         services.AddDataSession<DataTestDbContext>();
+        services.AddSingleton(TestValidators.Accepting<Widget>());
         services.AddDapperRepository<Widget, Guid>();
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = false });
     }

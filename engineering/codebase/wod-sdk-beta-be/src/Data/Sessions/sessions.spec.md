@@ -62,7 +62,7 @@ turn a missing commit acknowledgment into evidence that the database rolled back
 services.AddDataSession<ProductDbContext>();
 
 await using var unit = await session.BeginAsync(ct);
-await writeRepository.CreateAsync(entity, ct);
+(await writeRepository.CreateAsync(entity, ct)).ThrowIfFailure();   // a Result: invalid input comes back as its ValidationError
 await using (var lease = await session.OpenConnectionAsync(connectionFactory, ct))
 {
     await lease.Connection.ExecuteAsync(new CommandDefinition(

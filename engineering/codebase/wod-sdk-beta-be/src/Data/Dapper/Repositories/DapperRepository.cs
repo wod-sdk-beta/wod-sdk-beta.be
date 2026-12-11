@@ -3,14 +3,18 @@ using System.Globalization;
 using Dapper;
 using Microsoft.Extensions.Options;
 using WoD.Sdk.Beta.Be.Data.Abstractions;
+using WoD.Sdk.Beta.Be.Data.Extensions;
 using WoD.Sdk.Beta.Be.Data.Sessions;
 using WoD.Sdk.Beta.Be.Data.Specs;
+using WoD.Sdk.Beta.Be.Foundation.Results;
+using WoD.Sdk.Beta.Be.Foundation.Validation;
 using WoD.Sdk.Beta.Be.Tenancy.Core;
 
 namespace WoD.Sdk.Beta.Be.Data.Dapper.Repositories;
 
 /// <summary>Accesses straightforward entity tables through Dapper-generated CRUD SQL.</summary>
 /// <remarks>
+///   - every create and update runs the entity's <see cref="IValidator{T}"/> first and returns its failure without writing
 ///   - column set defaults to every public instance property with both a getter and a setter
 ///   - override <see cref="ExcludedOnInsert"/> / <see cref="ExcludedOnUpdate"/> to omit generated columns
 ///   - id column comes from the <c>Id</c> property name
@@ -30,10 +34,8 @@ public class DapperRepository<TEntity, TId> : IRepository<TEntity, TId>
 {
     private const string IdProperty = nameof(IEntityWithId<TId>.Id);
 
-    /// <summary>The spec the marker interfaces imply, used when none is registered.</summary>
-    private static readonly EntitySpec Conventional = new EntitySpecBuilder<TEntity>().Build();
-
-    private readonly IDataSession? _session;
+    /// <summary>The read half, shared with the read-only Dapper repository, so reads are written once.</summary>
+    private readonly DapperReadRepository<TEntity, TId> _reads;
     private readonly DapperTableModel _map;
 
     /// <summary>The connection factory used for every operation.</summary>
@@ -45,32 +47,39 @@ public class DapperRepository<TEntity, TId> : IRepository<TEntity, TId>
     /// <summary>Gets the optional ambient tenant scope used by generated CRUD SQL.</summary>
     protected ITenantContext? TenantContext { get; }
 
+    /// <summary>Gets the validator every create and update runs before writing.</summary>
+    protected IValidator<TEntity> Validator { get; }
+
     /// <summary>Initializes the repository over <paramref name="connectionFactory"/> with the default casing.</summary>
     /// <param name="connectionFactory">The connection factory used for every operation.</param>
-    public DapperRepository(IDbConnectionFactory connectionFactory)
-        : this(connectionFactory, new SqlNamingOptions())
+    /// <param name="validator">The entity's validator, which guards every create and update.</param>
+    public DapperRepository(IDbConnectionFactory connectionFactory, IValidator<TEntity> validator)
+        : this(connectionFactory, validator, new SqlNamingOptions())
     {
     }
 
     /// <summary>Initializes the repository over <paramref name="connectionFactory"/> with an explicit casing.</summary>
     /// <param name="connectionFactory">The connection factory used for every operation.</param>
+    /// <param name="validator">The entity's validator, which guards every create and update.</param>
     /// <param name="naming">The casing applied to every generated identifier.</param>
-    public DapperRepository(IDbConnectionFactory connectionFactory, SqlNamingOptions naming)
-        : this(connectionFactory, naming, null)
+    public DapperRepository(IDbConnectionFactory connectionFactory, IValidator<TEntity> validator, SqlNamingOptions naming)
+        : this(connectionFactory, validator, naming, null)
     {
     }
 
     /// <summary>Initializes an autonomous repository with naming and an ambient tenant scope.</summary>
     /// <param name="connectionFactory">The connection factory used for every operation.</param>
+    /// <param name="validator">The entity's validator, which guards every create and update.</param>
     /// <param name="naming">The casing applied to every generated identifier.</param>
     /// <param name="tenantContext">The ambient tenant scope for tenant-owned rows.</param>
-    public DapperRepository(IDbConnectionFactory connectionFactory, SqlNamingOptions naming, ITenantContext? tenantContext)
-        : this(connectionFactory, naming, tenantContext, null)
+    public DapperRepository(IDbConnectionFactory connectionFactory, IValidator<TEntity> validator, SqlNamingOptions naming, ITenantContext? tenantContext)
+        : this(connectionFactory, validator, naming, tenantContext, null)
     {
     }
 
     /// <summary>Initializes the repository with explicit naming, an ambient tenant scope and the registered entity specs.</summary>
     /// <param name="connectionFactory">The connection factory used for every operation.</param>
+    /// <param name="validator">The entity's validator, which guards every create and update.</param>
     /// <param name="naming">The casing applied to every generated identifier.</param>
     /// <param name="tenantContext">The ambient tenant scope; pass it for tenant-owned rows.</param>
     /// <param name="session">The optional transaction owner; registered repositories join its active unit.</param>
@@ -79,6 +88,7 @@ public class DapperRepository<TEntity, TId> : IRepository<TEntity, TId>
     /// <exception cref="UnsupportedSpecException">The spec asks for what the repository cannot do and the mode is Throw.</exception>
     public DapperRepository(
         IDbConnectionFactory connectionFactory,
+        IValidator<TEntity> validator,
         SqlNamingOptions naming,
         ITenantContext? tenantContext = null,
         IDataSession? session = null,
@@ -86,17 +96,14 @@ public class DapperRepository<TEntity, TId> : IRepository<TEntity, TId>
         IOptions<EntitySpecOptions>? specOptions = null)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
+        ArgumentNullException.ThrowIfNull(validator);
         ArgumentNullException.ThrowIfNull(naming);
         ConnectionFactory = connectionFactory;
+        Validator = validator;
         Naming = naming;
         TenantContext = tenantContext;
-        _session = session;
-        _map = DapperTableMapper.Map(
-            typeof(TEntity),
-            Conventional,
-            specs?.Find(typeof(TEntity)),
-            naming,
-            specOptions?.Value.Unsupported ?? UnsupportedSpecMode.Throw);
+        _reads = new DapperReadRepository<TEntity, TId>(connectionFactory, naming, tenantContext, session, specs, specOptions, () => IncludeSoftDeleted);
+        _map = _reads.Map;
     }
 
     /// <summary>Property names omitted from <c>INSERT</c> column lists (identity / store-generated columns). Default: none.</summary>
@@ -108,93 +115,52 @@ public class DapperRepository<TEntity, TId> : IRepository<TEntity, TId>
     /// <summary>Gets whether generated reads include logically deleted rows. Defaults to false.</summary>
     protected virtual bool IncludeSoftDeleted => false;
 
-    /// <summary>
-    /// The select list: every mapped column aliased to its property under a registered spec, else <c>*</c>, which the
-    /// snake_case convention maps; PostgreSQL's <c>xmin</c> is selected explicitly either way.
-    /// </summary>
-    private string ReadColumns => _map.ExplicitReads
-        ? string.Join(", ", _map.Columns.Select(column => $"{column.Column} AS \"{column.Property.Name}\""))
-        : _map.Token is { Kind: ConcurrencyTokenKind.Xmin } xmin ? $"*, xmin AS \"{xmin.Column.Property.Name}\"" : "*";
-
-    private string SoftDeletePredicate => _map.SoftDelete is { } softDelete && !IncludeSoftDeleted
-        ? $" AND {softDelete.Column} IS NULL"
-        : string.Empty;
-
-    private string Table => _map.Table;
-    private string IdColumn => _map.Key.Column;
-    private string TenantIdColumn => _map.Tenant!.Column;
-    private string TenantIdParameter => SqlNamingMapper.Par(_map.Tenant!.Property.Name, Naming.ParameterCase);
-    private string TenantIdParameterReference => SqlNamingMapper.ParRef(_map.Tenant!.Property.Name, Naming.ParameterCase);
+    private string Table => _reads.Table;
+    private string IdColumn => _reads.IdColumn;
+    private string TenantIdColumn => _reads.TenantIdColumn;
+    private string TenantIdParameterReference => _reads.TenantIdParameterReference;
+    private string? CurrentTenantId => _reads.CurrentTenantId;
 
     /// <inheritdoc />
-    public virtual async Task<TEntity?> GetByIdAsync(TId id, CancellationToken cancellationToken = default)
-    {
-        var sql = $"SELECT {ReadColumns} FROM {Table} WHERE {IdColumn} = {SqlNamingMapper.ParRef(IdProperty, Naming.ParameterCase)}{SoftDeletePredicate}";
-        var tenantId = CurrentTenantId;
-        if (tenantId is not null)
-            sql += $" AND {TenantIdColumn} = {TenantIdParameterReference}";
-
-        await using var lease = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
-        return await lease.Connection.QuerySingleOrDefaultAsync<TEntity>(
-            new CommandDefinition(sql, ParamsForId(id, tenantId), transaction: lease.Transaction, cancellationToken: cancellationToken)).ConfigureAwait(false);
-    }
+    public virtual Task<TEntity?> GetByIdAsync(TId id, CancellationToken cancellationToken = default)
+        => _reads.GetByIdAsync(id, cancellationToken);
 
     /// <inheritdoc />
-    public virtual async Task<IReadOnlyList<TEntity>> GetAllAsync(CancellationToken cancellationToken = default)
-    {
-        var sql = $"SELECT {ReadColumns} FROM {Table} WHERE 1 = 1{SoftDeletePredicate}";
-        var tenantId = CurrentTenantId;
-        if (tenantId is not null)
-            sql += $" AND {TenantIdColumn} = {TenantIdParameterReference}";
-
-        await using var lease = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
-        var rows = await lease.Connection.QueryAsync<TEntity>(
-            new CommandDefinition(sql, ParamsForTenant(tenantId), transaction: lease.Transaction, cancellationToken: cancellationToken)).ConfigureAwait(false);
-        return rows.AsList();
-    }
+    public virtual Task<IReadOnlyList<TEntity>> GetAllAsync(CancellationToken cancellationToken = default)
+        => _reads.GetAllAsync(cancellationToken);
 
     /// <inheritdoc />
-    public virtual async Task<bool> ExistsAsync(TId id, CancellationToken cancellationToken = default)
-    {
-        var tenantId = CurrentTenantId;
-        var tenantPredicate = tenantId is null ? string.Empty : $" AND {TenantIdColumn} = {TenantIdParameterReference}";
-        var sql = $"SELECT EXISTS (SELECT 1 FROM {Table} WHERE {IdColumn} = {SqlNamingMapper.ParRef(IdProperty, Naming.ParameterCase)}{tenantPredicate}{SoftDeletePredicate})";
-        await using var lease = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
-        return await lease.Connection.ExecuteScalarAsync<bool>(
-            new CommandDefinition(sql, ParamsForId(id, tenantId), transaction: lease.Transaction, cancellationToken: cancellationToken)).ConfigureAwait(false);
-    }
+    public virtual Task<bool> ExistsAsync(TId id, CancellationToken cancellationToken = default)
+        => _reads.ExistsAsync(id, cancellationToken);
 
     /// <inheritdoc />
-    public virtual async Task<int> CountAsync(CancellationToken cancellationToken = default)
-    {
-        var sql = $"SELECT COUNT(*) FROM {Table} WHERE 1 = 1{SoftDeletePredicate}";
-        var tenantId = CurrentTenantId;
-        if (tenantId is not null)
-            sql += $" AND {TenantIdColumn} = {TenantIdParameterReference}";
-
-        await using var lease = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
-        return await lease.Connection.ExecuteScalarAsync<int>(
-            new CommandDefinition(sql, ParamsForTenant(tenantId), transaction: lease.Transaction, cancellationToken: cancellationToken)).ConfigureAwait(false);
-    }
+    public virtual Task<int> CountAsync(CancellationToken cancellationToken = default)
+        => _reads.CountAsync(cancellationToken);
 
     /// <inheritdoc />
-    public virtual async Task<TEntity> CreateAsync(TEntity entity, CancellationToken cancellationToken = default)
+    public virtual async Task<Result<TEntity>> CreateAsync(TEntity entity, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entity);
+        if (Validator.Validate(entity) is { } invalid)
+            return Result<TEntity>.Fail(invalid);
+
         PrepareInsert(entity);
         await using var lease = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await lease.Connection.ExecuteAsync(
             new CommandDefinition(InsertSql, WriteParameters(entity), transaction: lease.Transaction, cancellationToken: cancellationToken)).ConfigureAwait(false);
-        return entity;
+        return Result<TEntity>.Ok(entity);
     }
 
     /// <inheritdoc />
-    public virtual async Task CreateRangeAsync(IEnumerable<TEntity> entities, CancellationToken cancellationToken = default)
+    public virtual async Task<Result> CreateRangeAsync(IEnumerable<TEntity> entities, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entities);
-        var list = entities as ICollection<TEntity> ?? entities.ToList();
+        var list = entities as IReadOnlyList<TEntity> ?? [.. entities];
+        if (Validator.ValidateEach(list) is { } invalid)
+            return Result.Fail(invalid);
+
         if (list.Count == 0)
-            return;
+            return Result.Ok();
 
         foreach (var entity in list)
             PrepareInsert(entity);
@@ -203,12 +169,16 @@ public class DapperRepository<TEntity, TId> : IRepository<TEntity, TId>
         // Dapper executes the command once per element when passed an enumerable.
         await lease.Connection.ExecuteAsync(
             new CommandDefinition(InsertSql, list.Select(WriteParameters).ToList(), transaction: lease.Transaction, cancellationToken: cancellationToken)).ConfigureAwait(false);
+        return Result.Ok();
     }
 
     /// <inheritdoc />
-    public virtual async Task UpdateAsync(TEntity entity, CancellationToken cancellationToken = default)
+    public virtual async Task<Result> UpdateAsync(TEntity entity, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entity);
+        if (Validator.Validate(entity) is { } invalid)
+            return Result.Fail(invalid);
+
         var tenantId = CurrentTenantId;
         if (tenantId is not null)
             _map.Tenant!.Property.SetValue(entity, tenantId);
@@ -221,7 +191,7 @@ public class DapperRepository<TEntity, TId> : IRepository<TEntity, TId>
         if (_map.Token is not { } token)
         {
             await lease.Connection.ExecuteAsync(command).ConfigureAwait(false);
-            return;
+            return Result.Ok();
         }
 
         switch (token.Kind)
@@ -239,17 +209,19 @@ public class DapperRepository<TEntity, TId> : IRepository<TEntity, TId>
                 token.Column.Property.SetValue(entity, token.Kind == ConcurrencyTokenKind.Stamp ? stamp : Increment(token.Column.Property.GetValue(entity), token.Column.Property.PropertyType));
                 break;
         }
+
+        return Result.Ok();
     }
 
     /// <inheritdoc />
     /// <remarks>An entity with a concurrency token is deleted only while the token still matches.</remarks>
-    public virtual async Task DeleteAsync(TEntity entity, CancellationToken cancellationToken = default)
+    public virtual async Task<Result> DeleteAsync(TEntity entity, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entity);
         if (_map.Token is null)
         {
-            await DeleteByIdAsync(entity.Id, cancellationToken).ConfigureAwait(false);
-            return;
+            var deleted = await DeleteByIdAsync(entity.Id, cancellationToken).ConfigureAwait(false);
+            return deleted.Match(_ => Result.Ok(), Result.Fail);
         }
 
         var tenantId = CurrentTenantId;
@@ -268,10 +240,12 @@ public class DapperRepository<TEntity, TId> : IRepository<TEntity, TId>
             new CommandDefinition(sql, parameters, transaction: lease.Transaction, cancellationToken: cancellationToken)).ConfigureAwait(false);
         if (affected == 0)
             throw Conflict(entity);
+
+        return Result.Ok();
     }
 
     /// <inheritdoc />
-    public virtual async Task<bool> DeleteByIdAsync(TId id, CancellationToken cancellationToken = default)
+    public virtual async Task<Result<bool>> DeleteByIdAsync(TId id, CancellationToken cancellationToken = default)
     {
         var sql = $"DELETE FROM {Table} WHERE {IdColumn} = {SqlNamingMapper.ParRef(IdProperty, Naming.ParameterCase)}";
         var tenantId = CurrentTenantId;
@@ -281,46 +255,13 @@ public class DapperRepository<TEntity, TId> : IRepository<TEntity, TId>
         await using var lease = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         var affected = await lease.Connection.ExecuteAsync(
             new CommandDefinition(sql, ParamsForId(id, tenantId), transaction: lease.Transaction, cancellationToken: cancellationToken)).ConfigureAwait(false);
-        return affected > 0;
+        return Result<bool>.Ok(affected > 0);
     }
 
-    private async ValueTask<DataConnectionLease> OpenConnectionAsync(CancellationToken cancellationToken)
-    {
-        if (_session is not null)
-        {
-            return await _session.OpenConnectionAsync(ConnectionFactory, cancellationToken).ConfigureAwait(false);
-        }
-        return new DataConnectionLease(
-            await ConnectionFactory.CreateOpenAsync(cancellationToken).ConfigureAwait(false),
-            null,
-            null);
-    }
+    private ValueTask<DataConnectionLease> OpenConnectionAsync(CancellationToken cancellationToken)
+        => _reads.OpenConnectionAsync(cancellationToken);
 
-    private string? CurrentTenantId => _map.Tenant is null ? null : TenantContext?.TenantId;
-
-    private DynamicParameters ParamsForId(TId id, string? tenantId)
-    {
-        var parameters = new DynamicParameters();
-        parameters.Add(SqlNamingMapper.Par(IdProperty, Naming.ParameterCase), id);
-        AddTenantParameter(parameters, tenantId);
-        return parameters;
-    }
-
-    private DynamicParameters? ParamsForTenant(string? tenantId)
-    {
-        if (tenantId is null)
-            return null;
-
-        var parameters = new DynamicParameters();
-        AddTenantParameter(parameters, tenantId);
-        return parameters;
-    }
-
-    private void AddTenantParameter(DynamicParameters parameters, string? tenantId)
-    {
-        if (tenantId is not null)
-            parameters.Add(TenantIdParameter, tenantId);
-    }
+    private DynamicParameters ParamsForId(TId id, string? tenantId) => _reads.ParamsForId(id, tenantId);
 
     /// <summary>Stamps the current tenant and, for a stamp token, a first stamp before an insert.</summary>
     private void PrepareInsert(TEntity entity)

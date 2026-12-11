@@ -16,7 +16,7 @@ public sealed class DapperConcurrencyTests(DataTestDb testDb)
     public async Task VersionCounter_ShouldIncrementOnUpdate_AndRejectAStaleWriter()
     {
         await using var source = NpgsqlDataSource.Create(TestDb.ConnectionString);
-        var repository = new DapperRepository<VersionedWidget, Guid>(new DataSourceConnectionFactory(source));
+        var repository = new DapperRepository<VersionedWidget, Guid>(new DataSourceConnectionFactory(source), TestValidators.Accepting<VersionedWidget>());
         var row = new VersionedWidget { Id = Guid.NewGuid(), Name = "initial" };
         await repository.CreateAsync(row);
         var first = (await repository.GetByIdAsync(row.Id))!;
@@ -41,7 +41,7 @@ public sealed class DapperConcurrencyTests(DataTestDb testDb)
     public async Task VersionCounter_ShouldAgreeWithEfCore()
     {
         await using var source = NpgsqlDataSource.Create(TestDb.ConnectionString);
-        var repository = new DapperRepository<VersionedWidget, Guid>(new DataSourceConnectionFactory(source));
+        var repository = new DapperRepository<VersionedWidget, Guid>(new DataSourceConnectionFactory(source), TestValidators.Accepting<VersionedWidget>());
         var row = new VersionedWidget { Id = Guid.NewGuid(), Name = "initial" };
         await repository.CreateAsync(row);
         var stale = (await repository.GetByIdAsync(row.Id))!;
@@ -69,7 +69,7 @@ public sealed class DapperConcurrencyTests(DataTestDb testDb)
     public async Task Xmin_ShouldBeReadBackOnUpdate_AndRejectAStaleWriter()
     {
         await using var source = NpgsqlDataSource.Create(TestDb.ConnectionString);
-        var repository = new DapperRepository<XminWidget, Guid>(new DataSourceConnectionFactory(source));
+        var repository = new DapperRepository<XminWidget, Guid>(new DataSourceConnectionFactory(source), TestValidators.Accepting<XminWidget>());
         var row = new XminWidget { Id = Guid.NewGuid(), Name = "initial" };
         await repository.CreateAsync(row);
         var first = (await repository.GetByIdAsync(row.Id))!;
