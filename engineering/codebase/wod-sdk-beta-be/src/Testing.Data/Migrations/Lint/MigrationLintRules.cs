@@ -4,7 +4,7 @@ namespace WoD.Sdk.Beta.Be.Testing.Data.Migrations.Lint;
 /// <remarks>Suppress one rule for one file with a comment and a reason: <c>-- lint-allow: index-concurrently the table is empty until v0.6 ships</c>.</remarks>
 public static class MigrationLintRules
 {
-    /// <summary>Holds the rule that a file above the set's cutoff only expands, unless marked <c>-- @contract since=vX.Y</c> (or the legacy <c>-- contract:</c>).</summary>
+    /// <summary>Holds the rule that a file above the set's cutoff only expands, unless marked <c>-- @contract since=vX.Y</c>.</summary>
     public const string ExpandOnly = "expand-only";
 
     /// <summary>Holds the rule that an index on an existing table is built <c>CONCURRENTLY</c>.</summary>

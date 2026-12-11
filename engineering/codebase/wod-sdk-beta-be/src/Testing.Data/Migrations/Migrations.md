@@ -57,7 +57,7 @@ public sealed class AppMigrationsTests(MigratorPostgresFixture fixture) : Migrat
 
 | Rule | Flags | Runs |
 |---|---|---|
-| `expand-only` | a drop, rename, `ALTER COLUMN … TYPE`, `SET NOT NULL`, `TRUNCATE` or `DELETE FROM` without `-- @contract since=` (or the legacy `-- contract:`) | above `ExpandOnlyAfter(set, n)` |
+| `expand-only` | a drop, rename, `ALTER COLUMN … TYPE`, `SET NOT NULL`, `TRUNCATE` or `DELETE FROM` without `-- @contract since=` | above `ExpandOnlyAfter(set, n)` |
 | `index-concurrently` | `CREATE INDEX` without `CONCURRENTLY` on a table the file did not create | above `LintAfter(set, n)`, else every file |
 | `constraint-not-valid` | a foreign key or check added to an existing table without `NOT VALID` | as above |
 | `alter-column-type` | `ALTER COLUMN … TYPE` on an existing table | as above |

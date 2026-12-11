@@ -13,8 +13,7 @@ namespace WoD.Sdk.Beta.Be.Testing.Data.Migrations.Lint;
 /// <remarks>
 ///   - reads the sets a provider registers — sources, headers, dependencies, published tables — and never connects
 ///   - expand-only: a file above <see cref="MigrationLintOptions.ExpandOnlyAfter"/> that drops, renames, narrows a type, sets <c>NOT NULL</c>, truncates
-///     or deletes needs <c>-- @contract since=vX.Y</c>, or the legacy <c>-- contract:</c> line until Wheelhouse converts; dropping an index or constraint
-///     the file re-creates is exempt
+///     or deletes needs <c>-- @contract since=vX.Y</c>; dropping an index or constraint the file re-creates is exempt
 ///   - lock risk, on a table the file did not create: <c>CREATE INDEX</c> without <c>CONCURRENTLY</c>, a foreign key or check without <c>NOT VALID</c>,
 ///     <c>ALTER COLUMN … TYPE</c>, <c>ADD COLUMN</c> with a volatile default
 ///   - published tables: <c>REFERENCES</c> into another set's schema, or an EF mapping onto it, names a table that set publishes, through <c>DependsOn</c>
@@ -138,9 +137,6 @@ public static partial class MigrationLint
     [GeneratedRegex(@"\bREFERENCES\s+(?<target>[^\s(]+)\s*\((?<columns>[^)]*)\)", RegexOptions.IgnoreCase)]
     private static partial Regex ReferencesClause();
 
-    [GeneratedRegex(@"^\s*--\s*contract:", RegexOptions.IgnoreCase | RegexOptions.Multiline)]
-    private static partial Regex LegacyContract();
-
     [GeneratedRegex(@"^\s*--\s*lint-allow:\s*(?<rule>[A-Za-z-]+)(?<reason>[^\r\n]*)$", RegexOptions.Multiline)]
     private static partial Regex Suppression();
 
@@ -187,7 +183,7 @@ public static partial class MigrationLint
                 .Where(match => match.Groups["index"].Success).Select(match => NameOf(match.Groups["index"].Value)).ToHashSet(StringComparer.Ordinal);
             var constraints = statements.SelectMany(statement => AddNamedConstraint().Matches(statement)).Select(match => NameOf(match.Groups["name"].Value)).ToHashSet(StringComparer.Ordinal);
 
-            if (_options.ExpandOnlyCutoffs.TryGetValue(set, out var expandCutoff) && ordinal > expandCutoff && !isContract && !LegacyContract().IsMatch(sql))
+            if (_options.ExpandOnlyCutoffs.TryGetValue(set, out var expandCutoff) && ordinal > expandCutoff && !isContract)
             {
                 foreach (var statement in statements)
                 {

@@ -29,15 +29,26 @@ public sealed class MigrationLintTests : IDisposable
     [Fact]
     public async Task Lint_ShouldFlagAnUnmarkedDropColumnAboveTheCutoff_AndPassAMarkedContract()
     {
-        _workspace.Write("001-users", "create table users(id integer primary key, name text, nick text, alias text);", "drop table users;");
+        _workspace.Write("001-users", "create table users(id integer primary key, name text, nick text);", "drop table users;");
         _workspace.Write("002-drop-name", "alter table users drop column name;", "alter table users add column name text;");
         _workspace.Write("003-drop-nick", "-- @contract since=v0.3\nalter table users drop column nick;", "alter table users add column nick text;");
-        _workspace.Write("004-drop-alias", "-- contract: v0.4 drops alias once no release reads it\nalter table users drop column alias;", "alter table users add column alias text;");
 
         var findings = await LintAsync(lint => lint.ExpandOnlyAfter(MigrationConstants.DefaultSetName, 1));
 
         findings.Should().ContainSingle().Which.Should().Match<MigrationLintFinding>(finding =>
             finding.Migration == "002-drop-name" && finding.Rule == MigrationLintRules.ExpandOnly && finding.Message.Contains("drop column", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task Lint_ShouldFlagADropMarkedWithTheRetiredContractLine()
+    {
+        _workspace.Write("001-users", "create table users(id integer primary key, alias text);", "drop table users;");
+        _workspace.Write("002-drop-alias", "-- contract: v0.4 drops alias once no release reads it\nalter table users drop column alias;", "alter table users add column alias text;");
+
+        var findings = await LintAsync(lint => lint.ExpandOnlyAfter(MigrationConstants.DefaultSetName, 1));
+
+        findings.Should().ContainSingle().Which.Should().Match<MigrationLintFinding>(finding =>
+            finding.Migration == "002-drop-alias" && finding.Rule == MigrationLintRules.ExpandOnly);
     }
 
     [Fact]
