@@ -88,7 +88,9 @@ dotnet build WoD.Sdk.Beta.Be.slnx --no-restore -m:1
 `src/Directory.Build.props` owns the shared `11.y.z-beta` version. Each main push runs
 `.github/workflows/publish.yml`: bump once, create the release commit/tag, restore, build, test,
 pack and verify all eight NuGets, publish them to GitHub Packages (`https://nuget.pkg.github.com/wod-sdk-beta/index.json`),
-push the commit/tag, then verify GitHub Packages and the tag. Restoring them needs a token with `read:packages`.
+push the commit/tag, then verify GitHub Packages and the tag. GitHub Packages is the primary source and restoring from it
+needs a token with `read:packages`; job `mirror` then pushes the same versions to nuget.org by trusted publishing. A failed
+mirror is re-run on its own, and `gh workflow run publish.yml -f mirror_version=<version>` mirrors an existing version.
 The workflow retains the packages and `release-manifest.txt` as one Actions artifact.
 
 ## License

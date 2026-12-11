@@ -184,9 +184,14 @@ Adding a published package (first done for the kernel, `10.0.77-beta`), all in o
 - No registry step: the first push of the workflow's `GITHUB_TOKEN` creates a new id in the `wod-sdk-beta` GitHub
   Packages feed (`https://nuget.pkg.github.com/wod-sdk-beta/index.json`); no policy or secret exists. Symbol packages
   stay in the retained Actions artifact.
+- nuget.org mirror: GitHub Packages is first and nuget.org holds the same version. Job `mirror` runs only after the
+  publish job succeeded, pushes the retained packages by trusted publishing (`NuGet/login`, no stored token) and
+  derives its ids from `scripts/verify-published-packages.sh`. A failed mirror re-runs its own job, never a new version,
+  and leaves the release as it is. `gh workflow run publish.yml -f mirror_version=11.0.12-beta` builds and publishes
+  nothing: it downloads that version from GitHub Packages and mirrors it (without symbol packages).
 - Deleting: GitHub Packages has no unlist. `gh workflow run publish.yml -f unlist=10.0.85-beta` (the family) or
-  `-f unlist='<id>@<version> …'` releases nothing and deletes those versions through `scripts/unlist-packages.sh`; a
-  deleted version cannot be restored and its number cannot be pushed again.
+  `-f unlist='<id>@<version> …'` releases nothing, deletes those versions through `scripts/unlist-packages.sh`, then
+  unlists them on nuget.org; a deleted version cannot be restored and its number cannot be pushed again.
 - Recovery after a failed publish: the bump is pushed only after the publish, so main still holds the old version;
   `gh workflow run publish.yml` with no `unlist` releases again with no source change, and `--skip-duplicate` skips
   any package already pushed at that number.

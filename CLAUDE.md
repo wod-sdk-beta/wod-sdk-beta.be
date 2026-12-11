@@ -4,7 +4,7 @@
 
 The `WoD.Sdk.Beta.Be.*` family — beta-forever .NET 11 be sdk aggregating wrappers around the entire .NET ecosystem (~10K+ packages reachable via composition). Same beta-forever philosophy as the UI lib: no CHANGELOG or PR gate; required checks run in the release workflow, and main pushes publish the family.
 
-> **Beta-forever rules**: no CHANGELOG or PR gate; push directly to main and fix forward. CI tests, auto-bumps `11.y.z-beta`, verifies eight packages, publishes them to GitHub Packages (`wod-sdk-beta` org) and records the release commit/tag.
+> **Beta-forever rules**: no CHANGELOG or PR gate; push directly to main and fix forward. CI tests, auto-bumps `11.y.z-beta`, verifies eight packages, publishes them to GitHub Packages (`wod-sdk-beta` org, the primary source), mirrors the same versions to nuget.org (job `mirror`; `-f mirror_version=<version>` mirrors an existing one) and records the release commit/tag.
 
 > **Structure (current): eight release projects.** `src/WoD.Sdk.Beta.Be.csproj` compiles all production concerns. Separate projects ship the BCL-only kernel `WoD.Sdk.Beta.Be.Abstractions` (`src/Abstractions/`: Result, AppError, IEvent, ICurrentUserService; core references it and forwards the moved types), data abstractions, the migration CLI and four testing libraries. Seven test suites are non-packable. Per-area folders are PascalCase and match namespace segments. Rationale + migration log + backlog: [`engineering/architecture/analysis/mono-lib-migration.md`](./engineering/architecture/analysis/mono-lib-migration.md).
 

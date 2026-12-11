@@ -14,11 +14,17 @@ name: publish
 #   -beta      → prerelease label (the mono-lib pulls prerelease deps → NU5104 on a stable id)
 #
 # The bump commit carries [skip ci] so it never re-triggers this workflow (no publish loop).
-# A manual dispatch with `unlist` releases nothing: job unlist deletes those versions from GitHub Packages, which has no
-# unlist (scripts/unlist-packages.sh). A dispatch with no `unlist` releases like a push, with no source change needed:
-# that is the recovery after a failed publish.
+# A manual dispatch with `unlist` releases nothing: job delete removes those versions from GitHub Packages, which has no
+# unlist (scripts/unlist-packages.sh), then unlists them on nuget.org. A dispatch with no `unlist` releases like a push,
+# with no source change needed: that is the recovery after a failed publish.
 #
-# GitHub Packages takes the workflow's own GITHUB_TOKEN, so the repository stores no token and no policy exists.
+# GitHub Packages is the primary NuGet source and nuget.org its mirror of the same version. Job mirror pushes the
+# packages the publish job retained to nuget.org only after the publish job succeeded, so a failed mirror never undoes
+# the release: re-run that job on its own, never a new version. A dispatch with `mirror_version` builds and publishes
+# nothing: it downloads that existing version from GitHub Packages and mirrors it.
+#
+# GitHub Packages takes the workflow's own GITHUB_TOKEN, so the repository stores no token and no policy exists there;
+# nuget.org trusts this file by name through OIDC (trusted publishing), so it stores no token either.
 
 on:
   push:
@@ -27,6 +33,10 @@ on:
     inputs:
       unlist:
         description: 'Delete instead of releasing: a family version (10.0.85-beta) or space-separated <id>@<version> pairs'
+        required: false
+        default: ''
+      mirror_version:
+        description: 'Mirror instead of releasing: push this version, already on GitHub Packages (11.0.12-beta), to nuget.org'
         required: false
         default: ''
 
@@ -40,7 +50,7 @@ concurrency:
 
 jobs:
   publish:
-    if: ${{ !inputs.unlist }}
+    if: ${{ !inputs.unlist && !inputs.mirror_version }}
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.bump.outputs.version }}
@@ -149,7 +159,69 @@ jobs:
           fi
           bash scripts/verify-published-packages.sh "$VERSION"
 
-  # GitHub Packages has no unlist, so a version is deleted for good and its number cannot be pushed again.
+  # nuget.org mirrors the version GitHub Packages already holds. The release path pushes the retained packages, so it
+  # needs no checkout; a mirror_version dispatch downloads the version from GitHub Packages first. A failed push re-runs
+  # this job alone: the release commit, tag and GitHub Packages versions are the publish job's and stay as they are.
+  mirror:
+    name: mirror to nuget.org
+    needs: publish
+    if: ${{ !cancelled() && !inputs.unlist && (needs.publish.result == 'success' || inputs.mirror_version != '') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read           # check out the package ids of a mirror_version dispatch
+      packages: read           # download an existing version from GitHub Packages
+      id-token: write          # mint the OIDC token for NuGet trusted publishing
+    env:
+      VERSION: ${{ inputs.mirror_version || needs.publish.outputs.version }}
+    steps:
+      - name: Download the retained packages
+        if: ${{ !inputs.mirror_version }}
+        uses: actions/download-artifact@v8
+        with:
+          name: packages-${{ needs.publish.outputs.version }}
+          path: packages
+
+      - uses: actions/checkout@v7
+        if: ${{ inputs.mirror_version }}
+        with:
+          sparse-checkout: engineering/codebase/wod-sdk-beta-be/scripts
+          persist-credentials: false
+
+      # The ids are the ones verify-published-packages.sh polls. GitHub Packages holds no symbol packages, so a
+      # mirrored existing version has no .snupkg.
+      - name: Download the version from GitHub Packages
+        if: ${{ inputs.mirror_version }}
+        env:
+          GITHUB_PACKAGES_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "::error::'$VERSION' is not a version"; exit 2; }
+          mapfile -t ids < <(grep -E '^  WoD\.Sdk\.Beta\.Be[A-Za-z.]*$' engineering/codebase/wod-sdk-beta-be/scripts/verify-published-packages.sh | tr -d ' ')
+          [ "${#ids[@]}" -gt 0 ] || { echo "::error::no package ids found"; exit 1; }
+          mkdir packages
+          for id in "${ids[@]}"; do
+            lower=${id,,}
+            curl --fail --silent --show-error --location --user "x:$GITHUB_PACKAGES_TOKEN" \
+              --output "packages/$lower.$VERSION.nupkg" \
+              "https://nuget.pkg.github.com/wod-sdk-beta/download/$lower/$VERSION/$lower.$VERSION.nupkg"
+            echo "downloaded: $id $VERSION"
+          done
+
+      - name: Authenticate to NuGet (Trusted Publishing)   # OIDC → short-lived API key, no stored secret
+        uses: NuGet/login@v1
+        id: nuget-login
+        with:
+          user: MaxDev
+
+      - name: Push to nuget.org   # the adjacent .snupkg is pushed automatically
+        env:
+          NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
+        run: dotnet nuget push "packages/*.nupkg" --source https://api.nuget.org/v3/index.json --api-key "$NUGET_API_KEY" --skip-duplicate
+
+  # GitHub Packages has no unlist, so a version is deleted for good and its number cannot be pushed again. nuget.org has
+  # no delete: its mirror of the version is unlisted, which hides it from search and new restores while every existing
+  # restore keeps working; relisting is the web UI's.
   unlist:
     name: delete
     if: ${{ inputs.unlist }}
@@ -158,6 +230,7 @@ jobs:
     permissions:
       contents: read
       packages: write          # delete package versions
+      id-token: write          # mint the OIDC token for NuGet trusted publishing (the policy carries the unlist scope)
     defaults:
       run:
         working-directory: engineering/codebase/wod-sdk-beta-be
@@ -172,3 +245,61 @@ jobs:
         run: |
           read -r -a selection <<< "$SELECTION"
           bash scripts/unlist-packages.sh "${selection[@]}"
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: engineering/codebase/wod-sdk-beta-be/global.json
+
+      - name: Authenticate to NuGet (Trusted Publishing)   # the policy carries the unlist scope
+        uses: NuGet/login@v1
+        id: nuget-login
+        with:
+          user: MaxDev
+
+      - name: Unlist on nuget.org
+        env:
+          NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
+          SELECTION: ${{ inputs.unlist }}
+        run: |
+          set -euo pipefail
+          version_pattern='^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'
+          id_pattern='^[A-Za-z0-9_.-]+$'
+          read -r -a tokens <<< "$SELECTION"
+          targets=()
+          if [ "${#tokens[@]}" -eq 1 ] && [[ "${tokens[0]}" =~ $version_pattern ]]; then
+            # The ids verify-published-packages.sh polls.
+            mapfile -t ids < <(grep -E '^  WoD\.Sdk\.Beta\.Be[A-Za-z.]*$' scripts/verify-published-packages.sh | tr -d ' ')
+            for id in "${ids[@]}"; do
+              targets+=("$id@${tokens[0]}")
+            done
+          else
+            for target in "${tokens[@]}"; do
+              id=${target%@*} version=${target#*@}
+              if [ "$id" = "$target" ] || ! [[ "$id" =~ $id_pattern ]] || ! [[ "$version" =~ $version_pattern ]]; then
+                echo "::error::'$target' is neither a version nor <id>@<version>"
+                exit 2
+              fi
+              targets+=("$target")
+            done
+          fi
+          [ "${#targets[@]}" -gt 0 ] || { echo "::error::nothing to unlist"; exit 2; }
+          failed=0
+          for target in "${targets[@]}"; do
+            id=${target%@*} version=${target#*@}
+            lower=${id,,}
+            # A version nuget.org never published is skipped, so a family-wide unlist tolerates a package added later.
+            status=$(curl --silent --head --output /dev/null --write-out '%{http_code}' --max-time 20 \
+              "https://api.nuget.org/v3-flatcontainer/$lower/$version/$lower.$version.nupkg" || true)
+            if [ "$status" != 200 ]; then
+              echo "skipped: $id $version is not on nuget.org"
+              continue
+            fi
+            if dotnet nuget delete "$id" "$version" --source https://api.nuget.org/v3/index.json \
+              --api-key "$NUGET_API_KEY" --non-interactive > /dev/null; then
+              echo "unlisted: $id $version"
+            else
+              echo "::error::could not unlist $id $version"
+              failed=1
+            fi
+          done
+          exit "$failed"
