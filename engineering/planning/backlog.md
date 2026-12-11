@@ -1,6 +1,6 @@
 # be sdk — Backlog
 
-*Last updated: 2026-12-06*
+*Last updated: 2026-12-12*
 
 Every unbuilt item, grouped; top of each group = next. Shipped capabilities live in
 [`package-registry.md`](../architecture/package-registry.md) and git; deep-dives in [`research/`](../research/research.md).
@@ -122,7 +122,6 @@ SDK vectors without a group of their own below; each row is the vector's next co
 | Partial updates and a second `DbContext` per session | feature | Deferred by the owner's fixed constraints |
 | Mine Marten for the session and hook design | engineering | [Verdict](../research/data-pipeline/data-pipeline-verdict.md): Marten and Wolverine cover most of it, on a document store |
 | Benchmark attach, savepoints and HybridCache reads | engineering | The attach win is unmeasured; no BenchmarkDotNet yet |
-| Add a fixed system user id for writes no person made | engineering | `entity-contracts.md` § Traits (developer, 2026-12-03); SCFD stamps `setup` as text today |
 
 ---
 
@@ -209,7 +208,6 @@ Migrations spec (`wod-ws/ideas/migrations-analysis-2026-10/migrations-spec.md` �
 | Component registry: registration ledger and slot-drain checks | engineering | Record skipped `TryAdd` and `Replace` calls; fail on undrained slots — [verdict](../research/component-registry/component-registry-idea.md) |
 | Roslyn analyzer: Foundation imports no domain package | engineering | Pending decision 9.14 in [targets](../architecture/analysis/philosophy/targets.md) |
 | Aspire playground end-to-end smoke | engineering | Nothing runs the wrappers end to end |
-| Cap decompressed request bodies | fix | Request limits bound only the compressed input |
 | Finish strict enum input in minimal APIs, `[Flags]` query values and enum dictionary keys, then move the `AddJsonStringEnums()` hosts onto the SDK preset | fix | Minimal APIs and `[Flags]` query values still accept numbers; short-form query and form keys (`?d[key]=value`) of a `Dictionary<TEnum,_>` bind unchecked, comma and undefined numbers included. `AddControllersWithSdkJson` rejects comma and numeric enum values since `b189cb0`. Hosts to move: Wheelhouse, Secrets Vault, TransportBrain |
 | Remove the legacy settings-file fallback in `AddSettingsFiles` | engineering | A deployed host without `appsettings.Target.json` still reads `appsettings.Local.json`, which bundles before pipelines v0.7.0 mount; drop it once every product publishes on v0.7.0 or later |
 
@@ -251,4 +249,3 @@ Migrations spec (`wod-ws/ideas/migrations-analysis-2026-10/migrations-spec.md` �
 | Dogfood the identity slices in Haven.Auth | product | Identity build step 10 — [identity](../research/identity/identity-architecture.md) |
 | Adopt `Media.Pdf` and `Media.Word` in pdf-editor | product | The extraction source proves parity first — [images and PDF](../research/media/images-and-pdf.md) |
 | Adopt `app migrate` in Identity, dropping `HostConfiguration.MigrateAsync` | product | Two lines in `Program.cs`; then each product in M48's order — [commands](../codebase/wod-sdk-beta-be/src/Data/Migrations/Commands/commands.md) |
-| Drop the legacy `-- contract:` line from the migrations lint | engineering | No migration in the workbench uses it (checked 2026-10-29); `MigrationLint.cs`, `MigrationLintRules.cs` and their test |

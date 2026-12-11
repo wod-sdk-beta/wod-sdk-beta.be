@@ -133,7 +133,7 @@ publication was recorded in the adoption track. Consumer upgrades are separate.
 |---|---|---|
 | `WoD.Sdk.Beta.Be.Web` | Meta — wires hosting + openapi + problem details + secure-headers + cors + ratelimit + outputcache | planned |
 | `WoD.Sdk.Beta.Be.Web.Hosting` | `AddProxyAwareHosting` / `UseProxyAwareHosting` — forwarded headers + host filtering (`AllowedHosts`) + bounded request limits + request decompression | shipped |
-| `WoD.Sdk.Beta.Be.Web.RequestLimits` | `AddRequestLimits` — Kestrel body/header/request-line/headers-timeout caps (bounds the decompression input) | shipped |
+| `WoD.Sdk.Beta.Be.Web.RequestLimits` | `AddRequestLimits` — Kestrel body/header/request-line/headers-timeout caps (bounds the compressed and the decompressed body) | shipped |
 | `WoD.Sdk.Beta.Be.Web.OpenApi` | `AddOpenApiDefaults` / `MapOpenApiEndpoint` — `Microsoft.AspNetCore.OpenApi` (.NET 10) | shipped |
 | `WoD.Sdk.Beta.Be.Web.OpenApi.Swashbuckle` | Swashbuckle fallback adapter | planned |
 | `WoD.Sdk.Beta.Be.Web.ProblemDetails` | `AddTraceAwareProblemDetails` plus opt-in `AddHttpProblemDetails` / `UseHttpProblemDetails` — RFC 9457 errors, trace context and MVC normalization | implemented (mono-lib) |
@@ -180,7 +180,7 @@ publication was recorded in the adoption track. Consumer upgrades are separate.
 | `WoD.Sdk.Beta.Be.Data.EntityFrameworkCore.MySql` | `UseMySqlConventional` — Pomelo + AutoDetect server version | scaffold |
 | `WoD.Sdk.Beta.Be.Data.EntityFrameworkCore.Sqlite` | `UseSqliteConventional` — 30s command timeout | scaffold |
 | `WoD.Sdk.Beta.Be.Data.EntityFrameworkCore.Cosmos` | `UseCosmosConventional` — connection-string + endpoint+key overloads | scaffold |
-| `WoD.Sdk.Beta.Be.Data.EntityFrameworkCore.Audit` | `AuditInterceptor` (SaveChangesInterceptor) + `IAuditCurrentUserService` for `CreatedBy`/`UpdatedBy` | scaffold |
+| `WoD.Sdk.Beta.Be.Data.EntityFrameworkCore.Audit` | `AuditInterceptor` (SaveChangesInterceptor) + `IAuditCurrentUserService` for `CreatedBy`/`UpdatedBy` + opt-in `SystemCurrentUserService` (stamps the fixed `SystemUser.Id` for seeds, syncs and workers) | scaffold |
 | `WoD.Sdk.Beta.Be.Data.EntityFrameworkCore.SoftDelete` | `SoftDeleteInterceptor` (DELETE→UPDATE) + `ApplySoftDeleteFilter` ModelBuilder ext | scaffold |
 | `WoD.Sdk.Beta.Be.Data.EntityFrameworkCore.NamingConventions` | `UseSnakeCase/LowerCase/CamelCase/UpperSnakeCaseNamingConvention` | scaffold |
 | `WoD.Sdk.Beta.Be.Data.EntityFrameworkCore.Json` | `JsonValueConverter<T>` + `JsonValueComparer<T>` + `HasJsonConversion()` PropertyBuilder ext | scaffold |
