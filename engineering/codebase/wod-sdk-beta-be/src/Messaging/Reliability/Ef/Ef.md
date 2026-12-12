@@ -15,6 +15,7 @@ protected override void OnModelCreating(ModelBuilder modelBuilder)
     base.OnModelCreating(modelBuilder);
     modelBuilder.ApplyOutboxModel();          // → outbox_messages
     modelBuilder.ApplyInboxModel();           // → inbox_messages
+    modelBuilder.ApplyScheduledMessageModel(); // → scheduled_messages (only with AddEfScheduledDelivery)
 }
 
 // 2. register
@@ -22,6 +23,7 @@ builder.Services.AddEfOutbox<AppDbContext>();               // IOutbox (staging)
 builder.Services.AddEfOutboxDispatcher<AppDbContext>(o => o.PollInterval = TimeSpan.FromSeconds(5));
                                                             // the claim is FOR UPDATE SKIP LOCKED on Postgres by default — see Multi-instance dispatch below
 builder.Services.AddEfInbox<AppDbContext>(o => o.Retention = TimeSpan.FromDays(14));  // atomic inbox dedupe + effect + age pruning
+builder.Services.AddEfScheduledDelivery<AppDbContext>();    // durable IDelayedDeliveryService + its relay — see Scheduled delivery below
 
 // 3. stage inside a command (commits atomically with the entity write)
 await _outbox.EnqueueAsync(
@@ -133,6 +135,7 @@ Without the column the claim and the EF materializer fail on it, and so does sta
 | `IOutboxClaimRepository` · `IOutboxClaim` · `UnlockedOutboxClaimRepository` · `PostgresSkipLockedOutboxClaimRepository` | due-row claim seam — returns a claim handle (rows + the lock); the default picks `FOR UPDATE SKIP LOCKED` on Npgsql and an unlocked poll elsewhere |
 | `InboxMessageEntity` · `ApplyInboxModel()` · `EfInboxProcessor<TContext>` · `AddEfInbox<TContext>()` · `EfInboxOptions` · `IInboxPruner` | `IInboxProcessor` — inbox row + handler effect in one transaction (inside the context's execution strategy); transport delivery remains at-least-once; a periodic job prunes rows past the retention |
 | `IOutboxRedrive` | sends parked outbox rows again |
+| `ScheduledMessageEntity` · `ApplyScheduledMessageModel()` · `EfScheduledDeliveryService<TContext>` · `ScheduledMessageRelay<TContext>` · `AddEfScheduledDelivery<TContext>()` · `ScheduledDeliveryOptions` · `IScheduledMessageRelay` | the scheduled-message store: `IDelayedDeliveryService` writes a row, a periodic job relays due rows to `ISendTransport` |
 
 ## Multi-instance dispatch (scale-out)
 
@@ -141,6 +144,42 @@ Without the column the claim and the EF materializer fail on it, and so does sta
 The locking claim reads the schema, table and column names from the context's EF model (`GetSchema`, `GetTableName`, `GetColumnName`), so any naming convention or schema works — no literal `outbox_messages`. It selects only **due** rows (`processed_on_utc IS NULL AND (next_attempt_on_utc IS NULL OR next_attempt_on_utc <= now)`), oldest first, and holds the row locks in a transaction until the dispatcher saves its row changes and commits the returned `IOutboxClaim`. Concurrent dispatchers skip each other's locked rows, so every pending row is claimed by exactly one instance. The claim opens a transaction, so the dispatcher runs claim, publish and save as one unit inside `Database.CreateExecutionStrategy()`: it works with the SDK's `UseNpgsqlConventional` (retry on failure). A retried unit can publish a row again; the row id is the message id, so the consumer's inbox dedupes it. Covered by `Messaging.Tests/OutboxDispatcherTests.cs` and `OutboxSkipLockedTests.cs`.
 
 Successfully processed rows are pruned after the retention window. Parked rows (below) retain their error and are not pruned, preserving operator evidence.
+
+## Scheduled delivery (`scheduled_messages`)
+
+`AddEfScheduledDelivery<TContext>()` gives every transport a durable `IDelayedDeliveryService`: a delayed publish, a delayed or second-level retry and a saga timeout are stored as rows and sent when due, so they survive a restart and work on RabbitMQ, Kafka, NATS and Redis Streams, which cannot hold a message. It replaces the transport's own scheduler (`Replace`, so call order does not matter) and registers the relay and a periodic job `scheduled-delivery-relay:{TContext}`. A second call for the same context changes nothing; the first call's options win. It has its own table rather than rows in `outbox_messages`: the outbox publishes by type through `IEventBus` (a fresh delivery count, no reserved headers, no endpoint address) and parks by the age of `occurred_on_utc`, which is wrong for a row due days later.
+
+Migration (author `Migrations/NNN-add-scheduled-messages/Apply.sql`):
+
+```sql
+CREATE TABLE IF NOT EXISTS scheduled_messages (                -- IDelayedDeliveryService rows, relayed when due
+    id              uuid         NOT NULL,                     -- Guid.CreateVersion7(), made by the SDK
+    message_id      varchar(200) NOT NULL,                     -- the envelope's MessageId, kept across the hop
+    destination     varchar(400) NOT NULL,                     -- the envelope's Destination: an endpoint or a type route
+    type            varchar(500) NOT NULL,                     -- IMessageTypeMapper token of BodyType
+    wire_type       varchar(500) NULL,                         -- token of RawBodyType when a transformation substituted the body
+    content_type    varchar(100) NOT NULL,
+    payload         bytea        NOT NULL,                     -- EventEnvelopeModel.ToWireBody
+    envelope_json   text         NOT NULL,                     -- every other envelope field, camelCase
+    due_at          timestamptz  NOT NULL,                     -- the requested instant; the park age counts from it
+    next_attempt_at timestamptz  NOT NULL,                     -- due_at, then moved by backoff after a failed relay
+    attempts        int          NOT NULL,
+    error           text         NULL,
+    parked_at       timestamptz  NULL,                         -- set when the relay gave up; re-arm with the UPDATE below
+    scheduled_at    timestamptz  NOT NULL,
+    CONSTRAINT pk_scheduled_messages PRIMARY KEY (id)
+);
+CREATE INDEX IF NOT EXISTS ix_scheduled_messages_next_attempt_at ON scheduled_messages (next_attempt_at) WHERE parked_at IS NULL;
+```
+
+`Rollback.sql`: `DROP TABLE IF EXISTS scheduled_messages;`. Re-arm parked rows: `UPDATE scheduled_messages SET parked_at = NULL, error = NULL, attempts = 0, next_attempt_at = now() WHERE parked_at IS NOT NULL;`. The application adds the table before it calls `AddEfScheduledDelivery`.
+
+- **Stored envelope** — `payload` holds the wire bytes (`RawBody` when a claim check or compression pre-serialized them, else the serializer's output), so a claim-checked or compressed body goes back on the wire byte for byte; `type`/`wire_type` hold the `IMessageTypeMapper` tokens (`wire_type` is null for a compressed body, whose bytes still decode as `type` once decompressed); `envelope_json` holds the rest (times, ids, `deliveryCount`, `partitionKey`, `timeToLive` as an ISO-8601 duration, headers) and `rawBody: true` when the envelope carried a `RawBody`, so the relay sends `RawBody` again, with the `RawBodyType` it had (null for compression), and does not try to decode bytes the serializer may not read back. A row written without the flag counts as raw exactly when `wire_type` is set. `NotBeforeUtc` is never stored: `due_at` owns it. The relay sends the stored form straight to `ISendTransport` with `NotBeforeUtc = null`, not through `IEventBus`, so the message keeps its `MessageId`, delivery count and address and publish observers do not run twice.
+- **Claim** — Postgres claims `WHERE parked_at IS NULL AND next_attempt_at <= now ORDER BY next_attempt_at FOR UPDATE SKIP LOCKED LIMIT BatchSize` in a transaction (names read from the EF model, like the outbox claim), so each due row goes to one replica; other providers poll unlocked and are **single-relay only**. `RelayDueAsync` drains batch after batch inside the context's execution strategy; the row is deleted in the claim's transaction once sent, so a crash between send and commit sends it again under the same `MessageId` and the consumer's inbox dedupes it. Nothing to prune.
+- **Failures** — a send fault backs the row off (`min(RetryMaxDelay, RetryBaseDelay × 2^(attempts−1))` × jitter in [0.5, 1)) and stops the batch (log 6211); an unknown type token backs the row off and the batch goes on (6212), since a newer replica may know it; either parks only when `attempts >= MaxRelayAttempts` **and** `now - due_at >= MinAgeBeforePark` (24 h). An undecodable row (content type differs from the serializer, malformed `envelope_json`, a payload that does not decode) is parked at once. A parked row keeps `parked_at` and `error` and is never claimed (6213); there is no redrive API, the re-arm above is the tool.
+- **Lateness** — a row is sent at most about `PollInterval` (1 s) after it is due. The transport's `NativeScheduling` does not matter here; a transport that delays natively keeps its own scheduler unless this store is registered.
+- **One service per table** — like the outbox, the store assumes one service reads each table.
+- **In-memory** — the store also works on the in-memory transport: its send path hands a future envelope to the scheduler, which is now the store.
 
 ## Retry, backoff and redrive
 

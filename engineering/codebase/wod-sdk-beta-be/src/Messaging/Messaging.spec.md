@@ -141,6 +141,9 @@ A registered `IDelayedDeliveryService` is the capability: the in-memory transpor
 | `OutboxDispatcherOptions` · `AddEfOutboxDispatcher<TContext>()` | Polls due rows → deserialize by `type` + `content_type` → publish to `IEventBus` → stamp `ProcessedOnUtc`; a failing row backs off and is parked only at `MaxDispatchAttempts` and older than `MinAgeBeforePark` (24 h). |
 | `IOutboxClaimRepository` · `UnlockedOutboxClaimRepository` | Pending-row claim seam. Default polls (single-instance); `PostgresSkipLockedOutboxClaimRepository` plugs in for multi-instance scale-out. |
 | `InboxMessageEntity` · `ApplyInboxModel()` · `AddEfInbox<TContext>()` | `IInboxProcessor` — inbox row + handler effect in one transaction; delivery remains at-least-once. |
+| `ScheduledMessageEntity` · `ApplyScheduledMessageModel()` | Maps `scheduled_messages`: one stored envelope (columns for the id, destination, type tokens and times; `envelope_json` for the rest; `payload` for the wire bytes), due at `due_at`. |
+| `ScheduledDeliveryOptions` · `AddEfScheduledDelivery<TContext>()` | Replaces the transport's `IDelayedDeliveryService` with the store and polls the relay (`PollInterval` 1 s); a second call for the same context changes nothing. |
+| `IScheduledMessageRelay` | `RelayDueAsync` sends every due row to `ISendTransport` and deletes it; a send fault backs the row off, parked at `MaxRelayAttempts` once older than `MinAgeBeforePark` (24 h from `due_at`). |
 
 Migration SQL + wire-up: [`Reliability/Ef/Ef.md`](./Reliability/Ef/Ef.md).
 

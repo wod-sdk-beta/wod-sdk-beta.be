@@ -15,7 +15,7 @@ plug in behind the same ports — opt-in, never core deps. Design + provider ana
 | `MessagingContracts.cs` | `IEventHandler<TEvent>`, `EventContext<TEvent>`, `EventEnvelopeModel`, `Publish/SendOptions` (with transport-abstract hints); `IEvent` ships in the BCL-only kernel ([`../Abstractions/abstractions.md`](../Abstractions/abstractions.md)), same namespace |
 | `Buses/` | `IEventBus` and `TransportEventBus`; namespace `WoD.Sdk.Beta.Be.Messaging.Buses` |
 | `Reliability/` | `IRetryPolicy`+`RetryConfig`, `IDeadLetterRepository` (+replay), `IInboxStore`, `IEventScheduler`, `IOutbox`/`IOutboxDispatcher`, `RetryPolicy` |
-| `Reliability/Ef/` | EF transactional outbox — `OutboxMessageEntity`, `EfOutbox<TContext>`, `AddEfOutbox<TContext>()`, migration ([`Ef.md`](./Reliability/Ef/Ef.md)) |
+| `Reliability/Ef/` | EF transactional outbox — `OutboxMessageEntity`, `EfOutbox<TContext>`, `AddEfOutbox<TContext>()`, migration — and the scheduled-message store `AddEfScheduledDelivery<TContext>()` with its relay ([`Ef.md`](./Reliability/Ef/Ef.md)) |
 | `InMemory/` | Channel-backed bus + `EventConsumerHostedService` (DI-scope-per-event, retry→DLQ) + in-mem stores |
 | `EventSaga/` | `EventSagaBuilder`, `IEventSagaStep`/`EventSagaStep`, `EventSagaService`, `EventSagaContext`, `IEventSagaPublisherService` |
 

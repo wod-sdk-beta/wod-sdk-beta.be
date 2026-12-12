@@ -1,5 +1,4 @@
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Metadata;
 
 namespace WoD.Sdk.Beta.Be.Messaging.Reliability.Ef;
 
@@ -50,23 +49,13 @@ public sealed class PostgresSkipLockedOutboxClaimRepository : IOutboxClaimReposi
     // {0} is the claim time and {1} the batch size; identifiers are quoted from the model, never written as literals.
     private static string BuildClaimSql(DbContext context)
     {
-        var entityType = context.Model.FindEntityType(typeof(OutboxMessageEntity))
-            ?? throw new InvalidOperationException("The context does not map OutboxMessageEntity; call ApplyOutboxModel() in OnModelCreating.");
-        var table = entityType.GetTableName() ?? throw new InvalidOperationException("OutboxMessageEntity is not mapped to a table.");
-        var store = StoreObjectIdentifier.Table(table, entityType.GetSchema());
+        var table = PostgresModelSql.Table<OutboxMessageEntity>(context);
+        string Column(string property) => PostgresModelSql.Column<OutboxMessageEntity>(context, property);
 
-        string Column(string property) => Quote(
-            entityType.FindProperty(property)?.GetColumnName(store)
-            ?? throw new InvalidOperationException($"OutboxMessageEntity.{property} is not mapped to a column."));
-
-        var qualified = entityType.GetSchema() is { Length: > 0 } schema ? $"{Quote(schema)}.{Quote(table)}" : Quote(table);
         var next = Column(nameof(OutboxMessageEntity.NextAttemptOnUtc));
-        return $"SELECT * FROM {qualified} " +
+        return $"SELECT * FROM {table} " +
                $"WHERE {Column(nameof(OutboxMessageEntity.ProcessedOnUtc))} IS NULL AND ({next} IS NULL OR {next} <= {{0}}) " +
                $"ORDER BY {Column(nameof(OutboxMessageEntity.OccurredOnUtc))} " +
                "FOR UPDATE SKIP LOCKED LIMIT {1}";
     }
-
-    // Double-quote for Postgres, and double the braces so FromSqlRaw's format pass leaves the name alone.
-    private static string Quote(string identifier) => "\"" + identifier.Replace("\"", "\"\"").Replace("{", "{{").Replace("}", "}}") + "\"";
 }

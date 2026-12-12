@@ -3,7 +3,7 @@ using Testcontainers.PostgreSql;
 
 namespace WoD.Sdk.Beta.Be.Messaging.Tests;
 
-/// <summary>One Postgres container holding the outbox and inbox tables, shared by the tests of a class; each test starts from empty tables.</summary>
+/// <summary>One Postgres container holding the outbox, inbox and scheduled-message tables, shared by the tests of a class; each test starts from empty tables.</summary>
 public sealed class PostgresOutboxFixture : IAsyncLifetime
 {
     private readonly PostgreSqlContainer _container = new PostgreSqlBuilder().WithImage("postgres:18-alpine").Build();
@@ -38,13 +38,31 @@ public sealed class PostgresOutboxFixture : IAsyncLifetime
                 CONSTRAINT pk_inbox_messages PRIMARY KEY (message_id)
             );
             CREATE INDEX ix_inbox_messages_seen_at ON inbox_messages (seen_at_utc);
+            CREATE TABLE IF NOT EXISTS scheduled_messages (
+                id              uuid         NOT NULL,
+                message_id      varchar(200) NOT NULL,
+                destination     varchar(400) NOT NULL,
+                type            varchar(500) NOT NULL,
+                wire_type       varchar(500) NULL,
+                content_type    varchar(100) NOT NULL,
+                payload         bytea        NOT NULL,
+                envelope_json   text         NOT NULL,
+                due_at          timestamptz  NOT NULL,
+                next_attempt_at timestamptz  NOT NULL,
+                attempts        int          NOT NULL,
+                error           text         NULL,
+                parked_at       timestamptz  NULL,
+                scheduled_at    timestamptz  NOT NULL,
+                CONSTRAINT pk_scheduled_messages PRIMARY KEY (id)
+            );
+            CREATE INDEX IF NOT EXISTS ix_scheduled_messages_next_attempt_at ON scheduled_messages (next_attempt_at) WHERE parked_at IS NULL;
             """);
     }
 
     public Task DisposeAsync() => _container.DisposeAsync().AsTask();
 
-    /// <summary>Empties both tables.</summary>
-    public Task ResetAsync() => ExecuteAsync("TRUNCATE outbox_messages, inbox_messages;");
+    /// <summary>Empties every table.</summary>
+    public Task ResetAsync() => ExecuteAsync("TRUNCATE outbox_messages, inbox_messages, scheduled_messages;");
 
     /// <summary>Runs a statement on a raw command (not ExecuteSqlRaw, which string.Formats the text and would choke on the braces in a default).</summary>
     /// <param name="sql">The statement.</param>
