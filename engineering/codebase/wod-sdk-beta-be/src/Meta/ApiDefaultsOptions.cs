@@ -17,10 +17,13 @@ public sealed record ApiDefaultsOptions
     /// <summary>Export traces and metrics over OTLP (endpoint from config/env). Default on.</summary>
     public bool EnableOtlpExporters { get; set; } = true;
 
-    /// <summary>Per-IP sliding-window rate limiting. Default on.</summary>
+    /// <summary>Per-IP sliding-window rate limiting as the global limiter, chained with <c>RateLimits:GlobalPolicy</c>; the health and readiness paths are exempt. Default on.</summary>
     public bool EnableRateLimiting { get; set; } = true;
 
-    /// <summary>Output caching middleware with the 60s default policy. Default on.</summary>
+    /// <summary>Gets or sets the per-IP limit, window and extra exempt paths; null keeps 600 requests per 60 seconds.</summary>
+    public Action<WoD.Sdk.Beta.Be.Web.RateLimit.PerIpRateLimitOptions>? PerIpRateLimit { get; set; }
+
+    /// <summary>Output caching middleware and the named 60s default policy; an endpoint opts in with <c>CacheOutput()</c>, no response is cached otherwise. Default on.</summary>
     public bool EnableOutputCache { get; set; } = true;
 
     /// <summary>Brotli and Gzip response compression. Default on.</summary>

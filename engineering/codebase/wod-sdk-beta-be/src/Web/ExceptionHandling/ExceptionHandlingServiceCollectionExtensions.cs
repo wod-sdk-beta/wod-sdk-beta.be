@@ -23,9 +23,14 @@ public static class ExceptionHandlingServiceCollectionExtensions
         return services;
     }
 
+    /// <summary>Adds the SDK exception-handling chain without the HTTP boundary; superseded by <c>AddHttpProblemDetails</c>, which <c>AddApiDefaults</c> calls.</summary>
+    /// <param name="services">The service collection to configure.</param>
+    [Obsolete("Use AddHttpProblemDetails: it is the one error pipeline (bad requests answer 4xx, error statuses carry problem bodies).")]
+    public static IServiceCollection AddAppExceptionHandling(this IServiceCollection services) => services.AddAppExceptionHandlingCore();
+
     /// <summary>Adds the full SDK exception-handling chain — validation, any <see cref="Foundation.Errors.AppException"/>, and a safe 500 fallback — plus the mapping and observability seams.</summary>
     /// <param name="services">The service collection to configure.</param>
-    public static IServiceCollection AddAppExceptionHandling(this IServiceCollection services)
+    internal static IServiceCollection AddAppExceptionHandlingCore(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
 

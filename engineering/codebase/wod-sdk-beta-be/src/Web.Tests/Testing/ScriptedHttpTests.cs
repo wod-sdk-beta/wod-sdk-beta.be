@@ -1,3 +1,4 @@
+#pragma warning disable CS0618 // exercises the older entry points kept for existing hosts
 using System.Net;
 using System.Text;
 using AwesomeAssertions;

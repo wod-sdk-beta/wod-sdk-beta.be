@@ -26,9 +26,9 @@ public static class HttpProblemDetailsExtensions
         services.Configure<HostFilteringOptions>(options => options.IncludeFailureMessage = false);
         services.Insert(0, ServiceDescriptor.Transient<IStartupFilter, HttpProblemDetailsStartupFilter>());
         services.Insert(0, ServiceDescriptor.Singleton<IProblemDetailsWriter, HttpProblemDetailsWriter>());
-        services.AddTraceAwareProblemDetails();
+        services.AddTraceAwareProblemDetailsCore();
         services.Insert(0, ServiceDescriptor.Singleton<IExceptionHandler, HttpRequestProblemExceptionHandler>());
-        services.AddAppExceptionHandling();
+        services.AddAppExceptionHandlingCore();
         services.Configure<MvcOptions>(options => options.Filters.Add<HttpProblemDetailsResultFilter>());
         return services;
     }

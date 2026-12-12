@@ -1,3 +1,4 @@
+#pragma warning disable CS0618 // exercises the older entry points kept for existing hosts
 using AwesomeAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;

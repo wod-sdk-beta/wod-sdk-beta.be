@@ -1,6 +1,10 @@
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using WoD.Sdk.Beta.Be.Foundation.Configuration;
 using WoD.Sdk.Beta.Be.Foundation.Time;
 using WoD.Sdk.Beta.Be.Foundation.Validation;
@@ -76,15 +80,21 @@ public static class ApiDefaultsExtensions
                     hosting.TrustedNetworks.Add(network);
             })
             .AddOpenApiDefaults()
-            .AddTraceAwareProblemDetails()
-            .AddAppExceptionHandling()
+            .AddHttpProblemDetails()
             .AddHttpExceptionMapping()
             .AddConditionalRequests()
             .AddHttpIdempotency();
 
         if (options.EnableRateLimiting)
         {
-            builder.Services.AddPerIpSlidingWindowRateLimit();
+            builder.Services.AddPerIpSlidingWindowRateLimit(limit =>
+            {
+                // Probes must stay reachable under load: an orchestrator that is rate limited restarts a healthy host.
+                limit.ExemptPaths.Add(options.HealthEndpointPath);
+                if (options.ReadinessEndpointPath is { } readiness)
+                    limit.ExemptPaths.Add(readiness);
+                options.PerIpRateLimit?.Invoke(limit);
+            });
         }
 
         // Policies declared under RateLimits are added whether or not the per-IP default is on.
@@ -110,7 +120,7 @@ public static class ApiDefaultsExtensions
 
     /// <summary>Adds the matching middleware pipeline and maps the OpenAPI and health endpoints.</summary>
     /// <param name="app">The built application.</param>
-    /// <param name="useIdentity">Optional authentication and authorization middleware, placed after routing and CORS and before rate limiting and output caching.</param>
+    /// <param name="useIdentity">Optional extras (tenancy, BFF) placed after routing and CORS and before rate limiting and output caching; registered authentication and authorization middleware follows it unless it added them.</param>
     public static WebApplication UseApiDefaults(
         this WebApplication app,
         Action<IApplicationBuilder>? useIdentity = null)
@@ -119,10 +129,17 @@ public static class ApiDefaultsExtensions
 
         var options = app.Services.GetService<ApiDefaultsOptions>() ?? new ApiDefaultsOptions();
 
-        // Outermost: route unhandled exceptions through the registered ProblemDetails handlers.
-        app.UseExceptionHandler();
+        // Outermost: the one error pipeline - exceptions, bad requests and empty error statuses answer problem details.
+        app.UseHttpProblemDetails();
 
         app.UseProxyAwareHosting();
+
+        if (options.EnableRateLimiting && !app.Environment.IsDevelopment()
+            && options.TrustedProxies.Count == 0 && options.TrustedNetworks.Count == 0)
+        {
+            app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("WoD.Sdk.Beta.Be.Meta.ApiDefaults").LogWarning(
+                "The global per-IP rate limit is on but TrustedProxies and TrustedNetworks are empty: behind a reverse proxy every client shares the proxy address and one limit.");
+        }
 
         if (options.EnableHttpsRedirection)
             app.UseHttpsRedirection();
@@ -159,6 +176,12 @@ public static class ApiDefaultsExtensions
         }
 
         useIdentity?.Invoke(app);
+
+        // A host that registered authentication or authorization services gets the middleware here, after routing, unless its callback added it.
+        if (!((IApplicationBuilder)app).Properties.ContainsKey("__AuthenticationMiddlewareSet") && app.Services.GetService<IAuthenticationSchemeProvider>() is not null)
+            app.UseAuthentication();
+        if (!((IApplicationBuilder)app).Properties.ContainsKey("__AuthorizationMiddlewareSet") && app.Services.GetService<IAuthorizationPolicyProvider>() is not null)
+            app.UseAuthorization();
 
         app.UseRateLimiter();
 

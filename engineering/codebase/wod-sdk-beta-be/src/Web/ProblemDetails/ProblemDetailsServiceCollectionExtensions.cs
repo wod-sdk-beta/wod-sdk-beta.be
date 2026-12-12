@@ -7,9 +7,14 @@ namespace WoD.Sdk.Beta.Be.Web.ProblemDetails;
 /// <summary>Provides ProblemDetails registration enriched with <c>traceId</c>, <c>requestId</c>, and a status-derived <c>code</c>.</summary>
 public static class ProblemDetailsServiceCollectionExtensions
 {
+    /// <summary>Adds trace-aware ProblemDetails without the HTTP boundary; superseded by <c>AddHttpProblemDetails</c>, which <c>AddApiDefaults</c> calls.</summary>
+    /// <param name="services">The service collection to configure.</param>
+    [Obsolete("Use AddHttpProblemDetails: it is the one error pipeline (bad requests answer 4xx, error statuses carry problem bodies).")]
+    public static IServiceCollection AddTraceAwareProblemDetails(this IServiceCollection services) => services.AddTraceAwareProblemDetailsCore();
+
     /// <summary>Adds ProblemDetails with <c>traceId</c>/<c>requestId</c> enrichment and a <c>code</c> backfilled from the status for framework errors.</summary>
     /// <param name="services">The service collection to configure.</param>
-    public static IServiceCollection AddTraceAwareProblemDetails(this IServiceCollection services)
+    internal static IServiceCollection AddTraceAwareProblemDetailsCore(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
 

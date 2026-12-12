@@ -48,10 +48,14 @@ public static class ConfiguredRateLimitServiceCollectionExtensions
             foreach (var (name, policy) in settings.Policies)
                 options.AddPolicy(name, context => Partition(context, name, policy));
             if (settings.GlobalPolicy is { } globalName && settings.Policies.TryGetValue(globalName, out var global))
-                options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context => Partition(context, globalName, global));
+                options.ChainGlobalLimiter(PartitionedRateLimiter.Create<HttpContext, string>(context => Partition(context, globalName, global)));
         });
         return services;
     }
+
+    private static readonly HashSet<string> Algorithms = new(["SlidingWindow", "FixedWindow", "TokenBucket", "Concurrency"], StringComparer.OrdinalIgnoreCase);
+
+    private static readonly HashSet<string> PartitionKeys = new(["Ip", "User", "Tenant"], StringComparer.OrdinalIgnoreCase);
 
     private static RateLimitPartition<string> Partition(HttpContext context, string name, RateLimitPolicySettings policy)
     {
@@ -112,6 +116,21 @@ public static class ConfiguredRateLimitServiceCollectionExtensions
         public ValidateOptionsResult Validate(string? name, RateLimitSettings options) =>
             options.GlobalPolicy is { } global && !options.Policies.ContainsKey(global)
                 ? ValidateOptionsResult.Fail($"RateLimits:GlobalPolicy '{global}' names no configured policy.")
-                : ValidateOptionsResult.Success;
+                : FirstUnknown(options) is { } unknown
+                    ? ValidateOptionsResult.Fail(unknown)
+                    : ValidateOptionsResult.Success;
+
+        private static string? FirstUnknown(RateLimitSettings options)
+        {
+            foreach (var (name, policy) in options.Policies)
+            {
+                if (!Algorithms.Contains(policy.Algorithm))
+                    return $"RateLimits:Policies:{name}:Algorithm '{policy.Algorithm}' is not one of {string.Join(", ", Algorithms)}.";
+                if (!PartitionKeys.Contains(policy.PartitionBy))
+                    return $"RateLimits:Policies:{name}:PartitionBy '{policy.PartitionBy}' is not one of {string.Join(", ", PartitionKeys)}.";
+            }
+
+            return null;
+        }
     }
 }

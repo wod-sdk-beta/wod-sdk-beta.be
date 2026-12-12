@@ -73,6 +73,11 @@ public partial class Program;
 - `migrate` and `config` are reserved; adding them, a name starting with `-`, or a name twice throws.
 - Tests and an E2E tier pass their own `output`, `error` and `CancellationToken`; the process console is then left alone.
 
+## Defaults that bind
+
+- Rate limiting is a real global per-IP limiter (health and readiness paths exempt; `PerIpRateLimit` sets the limit); output caching only registers the 60 s policy an endpoint opts into with `CacheOutput()`.
+- Errors run through the `HttpProblemDetails` pipeline.
+- Registered authentication and authorization middleware is inserted at the seam unless the `useIdentity` callback added it; the callback stays for tenancy or BFF extras.
 ## Deliberately NOT included
 
 Auth (`AddJwtBearerAuthentication`, OAuth providers, OTP), mediator, and data — they need per-app

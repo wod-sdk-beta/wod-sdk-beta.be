@@ -14,6 +14,14 @@ app.UseHttpProblemDetails();
 `AddTraceAwareProblemDetails()` remains the lower-level registration.
 The complete opt-in HTTP boundary adds the SDK exception chain, status pages and MVC result normalization.
 
+## One pipeline
+
+`AddApiDefaults`/`UseApiDefaults` call `AddHttpProblemDetails`/`UseHttpProblemDetails`, so a malformed body or a missing
+`required` member answers `400`, an oversized one `413`, and 404/405 carry problem bodies with `no-store`.
+`AddTraceAwareProblemDetails` and `AddAppExceptionHandling` stay as `[Obsolete]` entry points for existing hosts.
+
+A minimal-API endpoint renders an `AppError` with `error.ToProblemResult()`, and a `Result`, `Result<T>` or
+`AppResult<T>` with `ToHttpResult(onSuccess)` (`MinimalApiResultExtensions`): the registered factory decides status and body.
 ## Document responses
 
 A public site's document routes answer their own HTML error page; every other route keeps problem JSON.
