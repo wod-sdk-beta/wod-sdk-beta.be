@@ -35,6 +35,7 @@ public sealed class BarcodeRenderer : IBarcodeRenderer
         try { return Emit(writer.Encode(payload), IsOneDimensional(format) ? payload : null); }
         catch (XmlException) { throw CodeRenderValidationExtensions.Invalid("Payload", "Payload cannot be represented as XML text."); }
         catch (ArgumentException) { throw CodeRenderValidationExtensions.Invalid("Payload", "Payload cannot be encoded in the selected symbology."); }
+        catch (ZXing.WriterException) { throw CodeRenderValidationExtensions.Invalid("Payload", "Payload is too large for the selected symbology."); }
     }
 
     private static string Emit(BitMatrix matrix, string? caption)
