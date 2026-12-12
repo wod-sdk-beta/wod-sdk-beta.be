@@ -1,6 +1,6 @@
 # ProblemDetails
 
-*Last updated: 2026-11-09*
+*Last updated: 2026-12-13*
 
 > RFC 9457 HTTP errors and trace context from `WoD.Sdk.Beta.Be`.
 
@@ -19,6 +19,11 @@ The complete opt-in HTTP boundary adds the SDK exception chain, status pages and
 `AddApiDefaults`/`UseApiDefaults` call `AddHttpProblemDetails`/`UseHttpProblemDetails`, so a malformed body or a missing
 `required` member answers `400`, an oversized one `413`, and 404/405 carry problem bodies with `no-store`.
 `AddTraceAwareProblemDetails` and `AddAppExceptionHandling` stay as `[Obsolete]` entry points for existing hosts.
+
+A `BadHttpRequestException` that reaches the exception chain is the client's mistake, so it answers a problem with its own status (`400` validation, `413` payload too large, `415` unsupported media type), never the `500` fallback:
+a minimal API where `RouteHandlerOptions.ThrowOnBadRequest` is on (Development), and a route that reads its body by hand past Kestrel's body limit.
+`AddAppExceptionHandling` carries `BadHttpRequestExceptionHandler` (Information log, no wire text in the response); under `AddHttpProblemDetails`, `HttpRequestProblemExceptionHandler` takes it first.
+Outside Development a minimal API answers a binding failure itself (`400` with a problem body, `415` with none) and throws nothing.
 
 A minimal-API endpoint renders an `AppError` with `error.ToProblemResult()`, and a `Result`, `Result<T>` or
 `AppResult<T>` with `ToHttpResult(onSuccess)` (`MinimalApiResultExtensions`): the registered factory decides status and body.

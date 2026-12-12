@@ -28,7 +28,7 @@ public static class ExceptionHandlingServiceCollectionExtensions
     [Obsolete("Use AddHttpProblemDetails: it is the one error pipeline (bad requests answer 4xx, error statuses carry problem bodies).")]
     public static IServiceCollection AddAppExceptionHandling(this IServiceCollection services) => services.AddAppExceptionHandlingCore();
 
-    /// <summary>Adds the full SDK exception-handling chain — validation, any <see cref="Foundation.Errors.AppException"/>, and a safe 500 fallback — plus the mapping and observability seams.</summary>
+    /// <summary>Adds the full SDK exception-handling chain — a client's bad request, validation, any <see cref="Foundation.Errors.AppException"/>, and a safe 500 fallback — plus the mapping and observability seams.</summary>
     /// <param name="services">The service collection to configure.</param>
     internal static IServiceCollection AddAppExceptionHandlingCore(this IServiceCollection services)
     {
@@ -39,6 +39,7 @@ public static class ExceptionHandlingServiceCollectionExtensions
         services.AddErrorRecordingService();
         services.AddExceptionMapping();
 
+        services.AddExceptionHandler<BadHttpRequestExceptionHandler>();
         services.AddExceptionHandler<ValidationExceptionHandler>();
         services.AddExceptionHandler<AppExceptionHandler>();
         services.AddExceptionHandler<UnhandledExceptionHandler>();
