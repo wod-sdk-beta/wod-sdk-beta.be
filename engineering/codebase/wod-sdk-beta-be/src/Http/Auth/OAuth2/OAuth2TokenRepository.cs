@@ -43,7 +43,7 @@ internal sealed class OAuth2TokenRepository : IDisposable
                 return Result<string>.Ok(fetchedMeanwhile);
             }
 
-            SweepExpiredTokens();
+            SweepExpiredTokensWhenDue();
 
             var fetched = await FetchTokenAsync(request, cancellationToken).ConfigureAwait(false);
             if (fetched.IsFailure(out var error, out var fresh))
@@ -82,9 +82,16 @@ internal sealed class OAuth2TokenRepository : IDisposable
     private string? ReadLiveToken(string cacheKey) =>
         _tokens.TryGetValue(cacheKey, out var cached) && cached.ExpiresAt > _timeProvider.GetUtcNow() ? cached.AccessToken : null;
 
-    private void SweepExpiredTokens()
+    /// <summary>Sweeps at most once a minute, so a burst of cache misses does not walk every cached token each time.</summary>
+    private void SweepExpiredTokensWhenDue()
     {
         var now = _timeProvider.GetUtcNow();
+        if (now.UtcTicks < Interlocked.Read(ref _nextSweepTicks))
+        {
+            return;
+        }
+
+        Interlocked.Exchange(ref _nextSweepTicks, (now + SweepInterval).UtcTicks);
         foreach (var entry in _tokens)
         {
             if (entry.Value.ExpiresAt <= now)
@@ -94,6 +101,14 @@ internal sealed class OAuth2TokenRepository : IDisposable
             }
         }
     }
+
+    private static readonly TimeSpan MinLifetime = TimeSpan.FromSeconds(30);
+
+    private static readonly TimeSpan MaxLifetime = TimeSpan.FromHours(24);
+
+    private static readonly TimeSpan SweepInterval = TimeSpan.FromMinutes(1);
+
+    private long _nextSweepTicks;
 
     private async Task<Result<CachedToken>> FetchTokenAsync(OAuth2TokenRequest request, CancellationToken cancellationToken)
     {
@@ -108,10 +123,24 @@ internal sealed class OAuth2TokenRepository : IDisposable
             throw new OAuth2TokenRequestException(request.ClientName, response.StatusCode, tokenError, errorDescription);
         }
 
-        using var json = JsonDocument.Parse(payload);
+        // A 2xx answer without a usable token (not JSON, or no access_token) is one failure, never a raw JsonException.
+        JsonDocument json;
+        try
+        {
+            json = JsonDocument.Parse(payload);
+        }
+        catch (JsonException)
+        {
+            return Result<CachedToken>.Fail(AppErrorFactory.ExternalUnavailable(
+                $"{request.FlowName} for HTTP client '{request.ClientName}': token endpoint response has no 'access_token'."));
+        }
+
+        using var _ = json;
         var root = json.RootElement;
 
-        var accessToken = root.TryGetProperty("access_token", out var tokenElement) ? tokenElement.GetString() : null;
+        var accessToken = root.ValueKind == JsonValueKind.Object && root.TryGetProperty("access_token", out var tokenElement) && tokenElement.ValueKind == JsonValueKind.String
+            ? tokenElement.GetString()
+            : null;
         if (string.IsNullOrEmpty(accessToken))
         {
             return Result<CachedToken>.Fail(AppErrorFactory.ExternalUnavailable(
@@ -122,7 +151,8 @@ internal sealed class OAuth2TokenRepository : IDisposable
             ? ReadExpiresIn(expiresElement)
             : DefaultExpiresInSeconds;
 
-        var lifetime = TimeSpan.FromSeconds(expiresIn);
+        // A zero or negative lifetime would refetch on every call; a huge one overflows TimeSpan.
+        var lifetime = TimeSpan.FromSeconds(double.IsFinite(expiresIn) ? Math.Clamp(expiresIn, MinLifetime.TotalSeconds, MaxLifetime.TotalSeconds) : DefaultExpiresInSeconds);
         var skew = request.Options.RefreshSkew < lifetime / 2 ? request.Options.RefreshSkew : lifetime / 2;
         return Result<CachedToken>.Ok(new CachedToken(accessToken, _timeProvider.GetUtcNow() + lifetime - skew));
     }
