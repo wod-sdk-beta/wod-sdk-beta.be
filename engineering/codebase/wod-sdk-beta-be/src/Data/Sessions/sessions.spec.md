@@ -1,6 +1,6 @@
 # Data sessions
 
-*Last updated: 2026-09-26*
+*Last updated: 2026-12-12*
 
 ## Activation
 
@@ -37,19 +37,20 @@ Migrations continue using their singleton factory and never resolve the session.
 
 ## Hooks
 
-`OnCommittedAsync(action, key)` queues an action in the current unit; with an idle session it runs
-immediately. Register after a successful write. It is not a SaveChanges interceptor: EF automatic
+`OnCommittedAsync(action, key)` queues an action in the current unit. With an idle (or already committed) session
+there is no commit to wait for: it runs at once, outside the session gate, as a hook after a commit, so its failure
+is logged and counted, never thrown to the caller. Register after a successful write. It is not a SaveChanges interceptor: EF automatic
 savepoints do not collect actions, and callers must not register success actions before writes.
 Nested rollback discards its commit actions and runs its rollback actions. Nested completion moves
 both lists to the parent. A repeated key retains the shallowest surviving commit action.
 `OnRolledBack(action)` registers compensation for the current explicit unit.
 
-Hooks run after successful commit or rollback, each with its own timeout and isolated exception handling.
+Hooks run after successful commit or rollback (and after the rollback in `DisposeAsync`), each with its own timeout and isolated exception handling.
 Hook failures are logged and counted; they never report a committed transaction as rolled back.
-Callbacks must honor cancellation. They are in-process notifications without crash durability or
+Hooks run after the session gate is released, so a hook may call the session (for example `OnCommittedAsync`).
+Callbacks must honor cancellation: one that outlives its timeout keeps running, and its eventual failure is logged,
+so it must not retain scoped database objects. They are in-process notifications without crash durability or
 cross-resource atomicity; durable external effects belong in the transactional outbox.
-Callbacks cannot reenter the same session. A callback ignoring cancellation may continue after
-its timeout, so it must not retain scoped database objects.
 
 An exception from database commit makes the outcome uncertain. Cleanup discards both callback
 lists without claiming rollback; the session stays faulted. Reconcile database state before retrying.

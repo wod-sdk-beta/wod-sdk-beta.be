@@ -132,23 +132,32 @@ internal sealed class EfDataSession<TContext> : IDataSession where TContext : Db
         string? dedupKey = null)
     {
         ArgumentNullException.ThrowIfNull(action);
+        bool runNow = false;
         Enter();
         try
         {
             if (State is DataSessionState.Idle or DataSessionState.Committed)
             {
-                await DrainAsync([action]).ConfigureAwait(false);
-                return;
+                runNow = true;
             }
-            EnsureUsable();
-            if (dedupKey is null || !_units.Any(unit => unit.CommitHooks.Any(hook => hook.Key == dedupKey)))
+            else
             {
-                _units[^1].CommitHooks.Add(new DataSessionHook { Action = action, Key = dedupKey });
+                EnsureUsable();
+                if (dedupKey is null || !_units.Any(unit => unit.CommitHooks.Any(hook => hook.Key == dedupKey)))
+                {
+                    _units[^1].CommitHooks.Add(new DataSessionHook { Action = action, Key = dedupKey });
+                }
             }
         }
         finally
         {
             Exit();
+        }
+
+        if (runNow)
+        {
+            // Nothing is left to commit: run it as a hook after a real commit, outside the gate, logged and never thrown.
+            await DrainAsync([action]).ConfigureAwait(false);
         }
     }
 
@@ -177,6 +186,7 @@ internal sealed class EfDataSession<TContext> : IDataSession where TContext : Db
         {
             return;
         }
+        Func<CancellationToken, ValueTask>[] actions = [];
         Enter();
         try
         {
@@ -196,11 +206,11 @@ internal sealed class EfDataSession<TContext> : IDataSession where TContext : Db
                 {
                     _context.ChangeTracker.Clear();
                     await DisposeTransactionAsync().ConfigureAwait(false);
+                    actions = _units.SelectMany(unit => unit.RollbackHooks).ToArray();
                     foreach (DataUnit unit in _units)
                     {
                         unit.Settled = true;
                     }
-                    await DrainAsync(_units.SelectMany(unit => unit.RollbackHooks).ToArray()).ConfigureAwait(false);
                     _units.Clear();
                 }
             }
@@ -209,6 +219,7 @@ internal sealed class EfDataSession<TContext> : IDataSession where TContext : Db
         {
             State = DataSessionState.Disposed;
             Exit();
+            await DrainAsync(actions).ConfigureAwait(false); // outside the gate, like Complete and Abandon
         }
     }
 
@@ -246,6 +257,7 @@ internal sealed class EfDataSession<TContext> : IDataSession where TContext : Db
             unit.Settled = true;
             _units.Clear();
             await DisposeTransactionAsync().ConfigureAwait(false);
+            Exit(); // hooks may call the session again
             await DrainAsync(unit.CommitHooks.Select(hook => hook.Action).ToArray()).ConfigureAwait(false);
         }
         finally
@@ -298,12 +310,14 @@ internal sealed class EfDataSession<TContext> : IDataSession where TContext : Db
                     frame.Settled = true;
                 }
                 _units.Clear();
+                Exit(); // hooks may call the session again
                 await DrainAsync(actions).ConfigureAwait(false);
             }
             else
             {
                 unit.Settled = true;
                 _units.RemoveAt(Depth - 1);
+                Exit();
                 await DrainAsync(unit.RollbackHooks).ConfigureAwait(false);
             }
         }
@@ -362,17 +376,35 @@ internal sealed class EfDataSession<TContext> : IDataSession where TContext : Db
         for (int index = 0; index < actions.Count; index++)
         {
             using var budget = new CancellationTokenSource(_options.HookTimeout);
+            Task? running = null;
             try
             {
                 budget.Token.ThrowIfCancellationRequested();
-                await actions[index](budget.Token).AsTask().WaitAsync(budget.Token).ConfigureAwait(false);
+                running = actions[index](budget.Token).AsTask();
+                await running.WaitAsync(budget.Token).ConfigureAwait(false);
             }
             catch (Exception exception)
             {
                 FailedHooks.Add(1);
                 _logger.CallbackFailed(exception, index, actions.Count, State);
+                ObserveAbandoned(running, index, actions.Count);
             }
         }
+    }
+
+    /// <summary>A hook that outlived its timeout keeps running; log its eventual failure so it is never lost.</summary>
+    private void ObserveAbandoned(Task? running, int index, int total)
+    {
+        if (running is null || running.IsCompleted)
+        {
+            return;
+        }
+        var state = State;
+        _ = running.ContinueWith(
+            task => _logger.CallbackFailed(task.Exception!.GetBaseException(), index, total, state),
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
     }
 
     private void EnsureTop(DataUnit unit, bool allowFaulted = false)

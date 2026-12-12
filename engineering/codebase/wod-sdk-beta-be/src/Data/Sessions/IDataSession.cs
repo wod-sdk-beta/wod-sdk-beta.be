@@ -22,7 +22,7 @@ public interface IDataSession : IAsyncDisposable
         IDbConnectionFactory factory,
         CancellationToken cancellationToken = default);
 
-    /// <summary>Registers a commit action; idle or committed sessions invoke it immediately.</summary>
+    /// <summary>Registers a commit action; idle or committed sessions invoke it immediately, and its failure is logged, never thrown.</summary>
     /// <param name="action">An idempotent callback honoring its independent cancellation token.</param>
     /// <param name="dedupKey">An optional key retaining the shallowest surviving registration.</param>
     ValueTask OnCommittedAsync(Func<CancellationToken, ValueTask> action, string? dedupKey = null);
