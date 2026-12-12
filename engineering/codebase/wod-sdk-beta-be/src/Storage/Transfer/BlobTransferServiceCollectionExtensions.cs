@@ -10,13 +10,19 @@ using Microsoft.Net.Http.Headers;
 using WoD.Sdk.Beta.Be.Foundation.Errors;
 using WoD.Sdk.Beta.Be.Foundation.Options;
 using WoD.Sdk.Beta.Be.Storage.Core;
+using WoD.Sdk.Beta.Be.Web.SecureHeaders;
 
 namespace WoD.Sdk.Beta.Be.Storage.Transfer;
 
 /// <summary>Registers HMAC-signed transfer URLs and maps the routes that serve them.</summary>
 public static class BlobTransferServiceCollectionExtensions
 {
+    private const string DownloadPolicy = "default-src 'none'; frame-ancestors 'none'; sandbox";
     private static readonly FileExtensionContentTypeProvider ContentTypes = new();
+    private static readonly HashSet<string> ActiveTypes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "text/html", "application/xhtml+xml", "image/svg+xml", "text/xml", "application/xml", "text/javascript", "application/javascript", "text/css",
+    };
 
     /// <summary>
     /// Issues blob URLs through the SDK's own transfer routes, over whichever <see cref="IBlobRepository"/> is registered;
@@ -33,7 +39,8 @@ public static class BlobTransferServiceCollectionExtensions
             builder => builder
                 .Validate(o => o.BaseUrl is { IsAbsoluteUri: true }, "BlobTransferOptions.BaseUrl must be an absolute URL.")
                 .Validate(o => o.SigningKey.Length >= 32, "BlobTransferOptions.SigningKey needs at least 32 characters.")
-                .Validate(o => o.MaxUploadBytes > 0, "BlobTransferOptions.MaxUploadBytes must be positive."));
+                .Validate(o => o.MaxUploadBytes > 0, "BlobTransferOptions.MaxUploadBytes must be positive.")
+                .Validate(o => !o.InlineContentTypes.Any(ActiveTypes.Contains), "BlobTransferOptions.InlineContentTypes must not list a type a browser runs, such as text/html or image/svg+xml."));
         services.TryAddSingleton(TimeProvider.System);
         services.Replace(ServiceDescriptor.Singleton<IBlobUrlIssuer, HmacBlobUrlIssuer>());
         return services;
@@ -42,7 +49,8 @@ public static class BlobTransferServiceCollectionExtensions
     /// <summary>
     /// Maps <c>GET {prefix}/{**path}</c> (download) and <c>PUT {prefix}/{**path}</c> (upload) for URLs from
     /// <see cref="HmacBlobUrlIssuer"/>. An altered or expired URL answers 403, an upload of another media type 403,
-    /// one over the cap 413. Point <c>Storage:Transfer:BaseUrl</c> at this prefix.
+    /// one over the cap 413 and leaves the stored blob as it was. A download is an attachment with <c>nosniff</c> unless
+    /// <see cref="BlobTransferOptions.InlineContentTypes"/> lists its type. Point <c>Storage:Transfer:BaseUrl</c> at this prefix.
     /// </summary>
     /// <param name="endpoints">The route builder.</param>
     /// <param name="prefix">The route prefix. Default <c>files</c>.</param>
@@ -50,7 +58,7 @@ public static class BlobTransferServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(endpoints);
         var group = endpoints.MapGroup(prefix).DisableAntiforgery();
-        group.MapGet("{**path}", async (string path, long? exp, string? sig, string? name, HttpContext http, IBlobRepository blobs, CancellationToken cancellationToken) =>
+        group.MapGet("{**path}", async (string path, long? exp, string? sig, string? name, HttpContext http, IBlobRepository blobs, IOptionsMonitor<BlobTransferOptions> options, CancellationToken cancellationToken) =>
         {
             var normalized = Authorize(http, "GET", path, exp, sig, name);
             var stream = await blobs.OpenReadAsync(normalized, cancellationToken);
@@ -58,11 +66,14 @@ public static class BlobTransferServiceCollectionExtensions
                 return Results.NotFound();
 
             var contentType = ContentTypes.TryGetContentType(name ?? normalized, out var guessed) ? guessed : "application/octet-stream";
-            if (name is not null)
-                http.Response.Headers[HeaderNames.ContentDisposition] = BlobUrlLifetimeExtensions.Attachment(name);
+            var inline = name is null && options.CurrentValue.InlineContentTypes.Contains(contentType);
+            http.Response.Headers[HeaderNames.XContentTypeOptions] = "nosniff";
+            http.Response.Headers[HeaderNames.ContentSecurityPolicy] = DownloadPolicy;
+            if (!inline)
+                http.Response.Headers[HeaderNames.ContentDisposition] = BlobUrlLifetimeExtensions.Attachment(name ?? Path.GetFileName(normalized));
 
             return Results.Stream(stream, contentType);
-        });
+        }).OverrideSecureHeader(HeaderNames.ContentSecurityPolicy, DownloadPolicy);
         group.MapPut("{**path}", async (string path, long? exp, string? sig, string? type, HttpContext http, IBlobRepository blobs, IOptionsMonitor<BlobTransferOptions> options, CancellationToken cancellationToken) =>
         {
             var normalized = Authorize(http, "PUT", path, exp, sig, type);
@@ -80,7 +91,6 @@ public static class BlobTransferServiceCollectionExtensions
             }
             catch (InvalidDataException)
             {
-                await blobs.DeleteAsync(normalized, CancellationToken.None);
                 return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
             }
 

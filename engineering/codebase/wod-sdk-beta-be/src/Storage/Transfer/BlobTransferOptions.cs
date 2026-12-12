@@ -15,4 +15,8 @@ public sealed record BlobTransferOptions
 
     /// <summary>Gets or sets the largest upload accepted, in bytes. Default 100 MB.</summary>
     public long MaxUploadBytes { get; set; } = 100L * 1024 * 1024;
+
+    /// <summary>Gets the media types a nameless download may render inline; every other download is an attachment.</summary>
+    /// <remarks>Active types such as <c>text/html</c> and <c>image/svg+xml</c> are refused at start.</remarks>
+    public ISet<string> InlineContentTypes { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 }

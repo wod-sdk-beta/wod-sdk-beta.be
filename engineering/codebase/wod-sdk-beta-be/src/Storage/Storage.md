@@ -50,6 +50,10 @@ var download = await urls.IssueReadUrlAsync($"uploads/{id}.pdf", TimeSpan.FromMi
 - The local store, or any store without native signing, uses `AddBlobTransferUrls` + `MapBlobTransferEndpoints()`:
   URLs signed with HMAC over method, path, expiry and file name or media type; 403 when altered or expired.
 - URLs live up to 7 days; an upload URL issued with a media type only accepts that type.
+- A download is an attachment with `X-Content-Type-Options: nosniff` and a sandbox CSP (`OverrideSecureHeader` keeps the
+  secure-headers preset from replacing it); `Storage:Transfer:InlineContentTypes` lists the safe media types a nameless
+  download may render inline. Active types (HTML, SVG, XML, JavaScript, CSS) are refused at start.
+- An upload over `MaxUploadBytes` answers 413 and leaves the blob already stored at that path untouched.
 
 ## Atomic file writes
 

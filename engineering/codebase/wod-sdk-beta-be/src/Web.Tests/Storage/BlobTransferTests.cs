@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using WoD.Sdk.Beta.Be.Meta;
 using WoD.Sdk.Beta.Be.Storage.Core;
@@ -42,6 +43,7 @@ public sealed class BlobTransferTests : IAsyncLifetime
             o.BaseUrl = new Uri("http://localhost/files");
             o.SigningKey = "0123456789abcdef0123456789abcdef";
             o.MaxUploadBytes = 1024;
+            o.InlineContentTypes.Add("image/png");
         });
         _app = builder.Build();
         _app.UseApiDefaults();
@@ -98,11 +100,82 @@ public sealed class BlobTransferTests : IAsyncLifetime
         await FluentActions.Awaiting(() => urls.IssueReadUrlAsync("../etc/passwd", TimeSpan.FromMinutes(1))).Should().ThrowAsync<ArgumentException>();
     }
 
+    [Fact]
+    public async Task OversizedChunkedUpload_ShouldAnswer413AndKeepTheStoredBlob()
+    {
+        var urls = _app.Services.GetRequiredService<IBlobUrlIssuer>();
+        var upload = await urls.IssueWriteUrlAsync("docs/keep.bin", TimeSpan.FromMinutes(1));
+        (await SendAsync(HttpMethod.Put, upload.Url, "first version"u8.ToArray(), "application/octet-stream")).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        using var oversized = new HttpRequestMessage(HttpMethod.Put, upload.Url) { Content = new StreamContent(new UnsizedStream(new byte[4096])) };
+        oversized.Content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+        using var refused = await _client.SendAsync(oversized);
+
+        refused.StatusCode.Should().Be(HttpStatusCode.RequestEntityTooLarge);
+        var download = await urls.IssueReadUrlAsync("docs/keep.bin", TimeSpan.FromMinutes(1));
+        using var kept = await _client.GetAsync(download.Url);
+        kept.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await kept.Content.ReadAsStringAsync()).Should().Be("first version");
+    }
+
+    [Fact]
+    public async Task UserContentWithoutAName_ShouldDownloadAsAnAttachmentUnlessItsTypeIsListedInline()
+    {
+        var urls = _app.Services.GetRequiredService<IBlobUrlIssuer>();
+        foreach (var (path, type) in new[] { ("up/page.html", "text/html"), ("up/image.svg", "image/svg+xml"), ("up/photo.png", "image/png") })
+        {
+            var upload = await urls.IssueWriteUrlAsync(path, TimeSpan.FromMinutes(1), type);
+            (await SendAsync(HttpMethod.Put, upload.Url, "<script>alert(1)</script>"u8.ToArray(), type)).StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        foreach (var path in new[] { "up/page.html", "up/image.svg" })
+        {
+            using var response = await _client.GetAsync((await urls.IssueReadUrlAsync(path, TimeSpan.FromMinutes(1))).Url);
+            response.Content.Headers.ContentDisposition!.DispositionType.Should().Be("attachment", path);
+            response.Headers.GetValues("X-Content-Type-Options").Should().Equal("nosniff");
+            response.Headers.GetValues("Content-Security-Policy").Should().ContainSingle().Which.Should().Contain("sandbox");
+        }
+
+        using var inline = await _client.GetAsync((await urls.IssueReadUrlAsync("up/photo.png", TimeSpan.FromMinutes(1))).Url);
+        inline.Content.Headers.ContentDisposition.Should().BeNull("a listed type renders inline");
+        inline.Headers.GetValues("X-Content-Type-Options").Should().Equal("nosniff");
+    }
+
+    [Fact]
+    public async Task ActiveContentTypeListedInline_ShouldFailOptionsValidation()
+    {
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.Services.AddBlobTransferUrls(o =>
+        {
+            o.BaseUrl = new Uri("http://localhost/files");
+            o.SigningKey = "0123456789abcdef0123456789abcdef";
+            o.InlineContentTypes.Add("image/svg+xml");
+        });
+        await using var app = builder.Build();
+
+        FluentActions.Invoking(() => app.Services.GetRequiredService<IOptions<BlobTransferOptions>>().Value)
+            .Should().Throw<OptionsValidationException>().WithMessage("*InlineContentTypes*");
+    }
+
     private async Task<HttpResponseMessage> SendAsync(HttpMethod method, Uri url, byte[] body, string contentType)
     {
         var content = new ByteArrayContent(body);
         content.Headers.ContentType = new MediaTypeHeaderValue(contentType);
         using var request = new HttpRequestMessage(method, url) { Content = content };
         return await _client.SendAsync(request);
+    }
+
+    /// <summary>A body whose length is unknown, so the request goes out chunked and only the stream cap can stop it.</summary>
+    private sealed class UnsizedStream(byte[] bytes) : MemoryStream(bytes)
+    {
+        public override bool CanSeek => false;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
     }
 }
