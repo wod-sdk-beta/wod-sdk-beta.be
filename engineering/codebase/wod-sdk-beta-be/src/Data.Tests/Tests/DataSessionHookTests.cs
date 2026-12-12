@@ -138,6 +138,48 @@ public sealed class DataSessionHookTests(DataTestDb testDb)
         Assert.Contains("late hook failure", log.Messages);
     }
 
+    [Fact]
+    public async Task CommitHook_ShouldBeCancelledAtItsTimeout_AndLaterHooksStillGetAFreshBudget()
+    {
+        var log = new FaultLog();
+        await using var provider = Build(log);
+        await using var scope = provider.CreateAsyncScope();
+        var session = scope.ServiceProvider.GetRequiredService<IDataSession>();
+        bool firstCancelled = false;
+        bool secondFinished = false;
+        await using var unit = await session.BeginAsync();
+        await session.OnCommittedAsync(async token =>
+        {
+            try
+            {
+                await Task.Delay(Timeout.Infinite, token);
+            }
+            catch (OperationCanceledException)
+            {
+                firstCancelled = true;
+                throw;
+            }
+        });
+        await session.OnCommittedAsync(async token =>
+        {
+            // A budget shared with the first hook would already be spent; a fresh one lasts the whole delay.
+            await Task.Delay(TimeSpan.FromMilliseconds(120), token);
+            secondFinished = true;
+        });
+
+        await unit.CompleteAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Equal(DataSessionState.Committed, session.State);
+        Assert.True(secondFinished);
+        Assert.Contains(3303, log.EventIds);
+        DateTime deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+        while (!firstCancelled && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(20);
+        }
+        Assert.True(firstCancelled);
+    }
+
     private ServiceProvider Build(FaultLog log)
     {
         var services = new ServiceCollection();
@@ -153,7 +195,11 @@ public sealed class DataSessionHookTests(DataTestDb testDb)
     {
         private readonly System.Collections.Concurrent.ConcurrentBag<string> _messages = [];
 
+        private readonly System.Collections.Concurrent.ConcurrentBag<int> _eventIds = [];
+
         public IReadOnlyCollection<string> Messages => _messages;
+
+        public IReadOnlyCollection<int> EventIds => _eventIds;
 
         public ILogger CreateLogger(string categoryName) => this;
 
@@ -167,6 +213,7 @@ public sealed class DataSessionHookTests(DataTestDb testDb)
             if (exception is not null)
             {
                 _messages.Add(exception.Message);
+                _eventIds.Add(eventId.Id);
             }
         }
 
