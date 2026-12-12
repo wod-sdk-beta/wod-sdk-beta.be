@@ -88,7 +88,7 @@ public sealed class WebhookRetryTests
         await provider.GetRequiredService<IWebhookPublisher>().PublishAsync("order.created", "{}"u8.ToArray());
 
         handler.Calls.Should().Be(3);
-        time.Waits.Should().HaveCount(2).And.OnlyContain(wait => wait <= TimeSpan.FromSeconds(1), "the backoff base is 1 ms");
+        time.Waits.Should().HaveCount(2).And.OnlyContain(wait => wait <= TimeSpan.FromSeconds(1), "the backoff base is 2 ms, so each jittered wait stays over the 1 ms Task.Delay truncates to zero");
     }
 
     [Fact]
@@ -119,7 +119,7 @@ public sealed class WebhookRetryTests
         services.AddWebhooks(options =>
         {
             options.MaxAttempts = maxAttempts;
-            options.BaseRetryDelay = TimeSpan.FromMilliseconds(1);
+            options.BaseRetryDelay = TimeSpan.FromMilliseconds(2);
             options.MaxRetryDelay = TimeSpan.FromSeconds(10);
             options.Subscriptions.Add(new WebhookSubscription { Url = new Uri("https://example.test/hooks"), Secret = "shh-secret" });
         });
