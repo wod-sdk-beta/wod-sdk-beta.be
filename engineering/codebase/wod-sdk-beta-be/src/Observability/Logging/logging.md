@@ -1,6 +1,6 @@
 # WoD.Sdk.Beta.Be.Observability.Logging
 
-> Serilog wired into `ILogger<T>` with sane defaults (Console + rolling File). Public seam is `ILogger<T>` — never depend on Serilog types in your app code.
+> Serilog wired into `ILogger<T>` with sane defaults (trace-tagged Console; a rolling file is opt-in through `Serilog:WriteTo`). Public seam is `ILogger<T>` — never depend on Serilog types in your app code.
 
 ## Install
 

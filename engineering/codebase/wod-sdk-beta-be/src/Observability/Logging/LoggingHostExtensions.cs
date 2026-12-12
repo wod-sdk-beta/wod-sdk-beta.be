@@ -12,14 +12,11 @@ public static class LoggingHostExtensions
     private const string ConsoleOutputTemplate =
         "[{Timestamp:HH:mm:ss} {Level:u3}] [{TraceId}] {Message:lj}{NewLine}{Exception}";
 
-    private const string FileOutputTemplate =
-        "{Timestamp:yyyy-MM-dd HH:mm:ss.fff zzz} [{Level:u3}] [{TraceId}] {Message:lj}{NewLine}{Exception}";
-
-    /// <summary>Uses Serilog with defaults (console and rolling file in <c>logs/</c>, trace-tagged, enriched context); <c>Serilog:*</c> configuration overrides.</summary>
+    /// <summary>Uses Serilog with defaults (trace-tagged console, enriched context; a file sink is opt-in through <c>Serilog:WriteTo</c>); <c>Serilog:*</c> configuration overrides.</summary>
     /// <param name="host">The host builder to configure.</param>
     /// <remarks>
-    ///   - both default sinks render the ambient trace id ahead of the message
-    ///   - a sink added through <c>Serilog:WriteTo</c> carries its own template
+    ///   - the default console sink renders the ambient trace id ahead of the message
+    ///   - a sink added through <c>Serilog:WriteTo</c>, a rolling file included, carries its own template
     /// </remarks>
     public static IHostBuilder UseSerilogConventional(this IHostBuilder host)
     {
@@ -36,13 +33,6 @@ public static class LoggingHostExtensions
               .Enrich.WithEnvironmentName()
               .WriteTo.Async(a => a.Console(
                   outputTemplate: ConsoleOutputTemplate,
-                  formatProvider: CultureInfo.InvariantCulture))
-              .WriteTo.Async(a => a.File(
-                  path: "logs/log-.txt",
-                  outputTemplate: FileOutputTemplate,
-                  rollingInterval: RollingInterval.Day,
-                  retainedFileCountLimit: 7,
-                  shared: true,
                   formatProvider: CultureInfo.InvariantCulture));
         });
     }
