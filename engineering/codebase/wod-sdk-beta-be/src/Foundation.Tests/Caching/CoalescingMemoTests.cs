@@ -104,6 +104,35 @@ public sealed class CoalescingMemoTests : IDisposable
     }
 
     [Fact]
+    public async Task GetAsync_ShouldReadAgain_WhenAFreshCallAsksWhileAnEarlierReadIsStillUnderWay()
+    {
+        Hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var earlier = _memo.GetAsync(ReadAsync, Minute, fresh: false, CancellationToken.None).AsTask();
+        _time.Advance(TimeSpan.FromSeconds(1));
+        var fresh = _memo.GetAsync(ReadAsync, Minute, fresh: true, CancellationToken.None).AsTask();
+        _time.Advance(TimeSpan.FromSeconds(1));
+
+        Hold.SetResult();
+
+        (await earlier).Should().Be(1);
+        (await fresh).Should().Be(2, "the first read started before the fresh call asked");
+    }
+
+    [Fact]
+    public async Task Forget_ShouldKeepAReadUnderWayFromStoringItsValue()
+    {
+        Hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var underWay = _memo.GetAsync(ReadAsync, Minute, fresh: false, CancellationToken.None).AsTask();
+
+        _memo.Forget();
+        Hold.SetResult();
+
+        (await underWay).Should().Be(1);
+        _memo.HeldAt.Should().BeNull();
+        (await _memo.GetAsync(ReadAsync, Minute, fresh: false, CancellationToken.None)).Should().Be(2);
+    }
+
+    [Fact]
     public async Task Forget_ShouldDropTheHeldValue()
     {
         await _memo.GetAsync(ReadAsync, Minute, fresh: false, CancellationToken.None);

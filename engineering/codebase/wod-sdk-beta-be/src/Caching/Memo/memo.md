@@ -39,7 +39,7 @@ public sealed class Vitals(IGateway gateway, CoalescingMemo<AppResult<JsonElemen
 - One gate: concurrent callers wait for one read; each later waiter takes its result.
 - `CacheResult.Keep` holds the value; `CacheResult.Transient` returns it unheld, as a failure should be.
 - `holdFor` is per call, so a live setting changes it; zero or less holds nothing.
-- `Forget()` drops the held value; `HeldAt` says when it was read.
+- `Forget()` drops the held value; `HeldAt` says when its read started.
 - One process: the value spans no replicas. Across hosts, use `ICacheRepository` ([Caching.md](../Caching.md)).
 
 ## See also
