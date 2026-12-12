@@ -69,6 +69,19 @@ public sealed class CacheInvalidationTests(DataTestDb testDb)
     }
 
     [Fact]
+    public async Task HandlerFaultOutsideTheListedTypes_IsRetriedInsteadOfStoppingTheHost()
+    {
+        var handler = new RecordingHandler(failFirstEvictAll: true);
+        using IHost host = await StartAsync(handler, "wod-invalidation-" + Guid.NewGuid().ToString("N")[..12]);
+        await WaitUntilAsync(() => handler.AllCount == 2);
+
+        await using var context = TestDb.NewContext();
+        await context.Database.PublishCacheKeyInvalidationAsync("code:after-fault", _channel);
+        await WaitUntilAsync(() => handler.Keys.Contains("code:after-fault"));
+        await StopAsync(host);
+    }
+
+    [Fact]
     public async Task MemoryCacheHandler_EvictsOnlyTheCommittedKey()
     {
         HostApplicationBuilder builder = Host.CreateApplicationBuilder();
@@ -139,7 +152,7 @@ public sealed class CacheInvalidationTests(DataTestDb testDb)
         }
     }
 
-    private sealed class RecordingHandler : ICacheInvalidationHandler
+    private sealed class RecordingHandler(bool failFirstEvictAll = false) : ICacheInvalidationHandler
     {
         private int _allCount;
 
@@ -163,8 +176,8 @@ public sealed class CacheInvalidationTests(DataTestDb testDb)
 
         public ValueTask InvalidateAllAsync(CancellationToken cancellationToken)
         {
-            Interlocked.Increment(ref _allCount);
-            return ValueTask.CompletedTask;
+            int count = Interlocked.Increment(ref _allCount);
+            return failFirstEvictAll && count == 1 ? throw new NotSupportedException("cache") : ValueTask.CompletedTask;
         }
     }
 }

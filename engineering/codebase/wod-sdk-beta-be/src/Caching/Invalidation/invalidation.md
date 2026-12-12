@@ -18,6 +18,7 @@ await transaction.CommitAsync(ct);   // the notification leaves now; a rollback 
 - Notifications travel through the database every host already shares; no broker or Redis is required.
 - `PublishCacheTagInvalidationAsync` evicts a whole tag; `ICacheRepository` tags map one to one.
 - Each (re)subscription evicts everything first: notifications sent while a host was disconnected are lost.
+- Any listener failure, a handler fault included, is logged and retried after `ReconnectDelay`; it never stops the host.
 - Keep a lifetime on cached entries; it bounds staleness if a host misses a notification.
 - Replace `CacheRepositoryInvalidationHandler` by registering another `ICacheInvalidationHandler` first.
 - A host that caches live objects in `IMemoryCache` calls `AddMemoryCacheInvalidationHandler()`; tags there evict everything.

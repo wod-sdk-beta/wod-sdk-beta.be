@@ -7,7 +7,7 @@ namespace WoD.Sdk.Beta.Be.Caching.Invalidation.BackgroundServices;
 /// <summary>Runs a PostgreSQL LISTEN loop and evicts the local entries each committed notification names.</summary>
 /// <remarks>
 ///   - every successful subscription first evicts everything, since notifications sent while disconnected are lost
-///   - a lost connection is logged and retried after the reconnect delay; it never stops the host
+///   - any failure, a lost connection or a handler fault included, is logged and retried after the reconnect delay; it never stops the host
 ///   - an unknown payload is ignored and logged
 /// </remarks>
 public sealed partial class PostgresCacheInvalidationBackgroundService : BackgroundService
@@ -51,7 +51,7 @@ public sealed partial class PostgresCacheInvalidationBackgroundService : Backgro
             {
                 return;
             }
-            catch (Exception exception) when (exception is NpgsqlException or InvalidOperationException or IOException)
+            catch (Exception exception)
             {
                 LogListenerLost(exception, _options.Channel);
             }
