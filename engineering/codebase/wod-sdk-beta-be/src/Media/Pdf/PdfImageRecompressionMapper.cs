@@ -10,7 +10,7 @@ namespace WoD.Sdk.Beta.Be.Media.Pdf;
 /// </summary>
 internal static class PdfImageRecompressionMapper
 {
-    public static void Recompress(PdfDictionary? resources, PdfCompressSpec spec, HashSet<PdfDictionary> seen, int depth = 0)
+    public static void Recompress(PdfDictionary? resources, PdfCompressSpec spec, HashSet<PdfDictionary> seen, PdfPixelBudget budget, int depth = 0)
     {
         if (depth > 8 || resources?.Elements.GetDictionary("/XObject") is not { } objects)
             return;
@@ -23,16 +23,16 @@ internal static class PdfImageRecompressionMapper
             switch (target.Elements.GetName("/Subtype"))
             {
                 case "/Form":
-                    Recompress(target.Elements.GetDictionary("/Resources"), spec, seen, depth + 1);
+                    Recompress(target.Elements.GetDictionary("/Resources"), spec, seen, budget, depth + 1);
                     break;
                 case "/Image":
-                    RecompressJpeg(target, spec);
+                    RecompressJpeg(target, spec, budget);
                     break;
             }
         }
     }
 
-    private static void RecompressJpeg(PdfDictionary image, PdfCompressSpec spec)
+    private static void RecompressJpeg(PdfDictionary image, PdfCompressSpec spec, PdfPixelBudget budget)
     {
         if (image.Stream is null || !IsJpegOnly(image) || image.Elements.ContainsKey("/Mask") || image.Elements.GetBoolean("/ImageMask"))
             return;
@@ -50,6 +50,9 @@ internal static class PdfImageRecompressionMapper
         using var codec = SKCodec.Create(new MemoryStream(original, writable: false));
         if (codec is null)
             return;
+
+        // The JPEG header declares the size, so a bomb is refused before any pixel memory is allocated.
+        budget.Spend(codec.Info.Width, codec.Info.Height);
 
         var info = new SKImageInfo(codec.Info.Width, codec.Info.Height, gray.Value ? SKColorType.Gray8 : SKColorType.Rgba8888, SKAlphaType.Opaque);
         using var decoded = new SKBitmap(info);

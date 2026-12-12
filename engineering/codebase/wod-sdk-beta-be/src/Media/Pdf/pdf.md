@@ -31,7 +31,15 @@ var text     = await pdf.ExtractTextAsync(file, cancellationToken: ct);
 - Fonts: `Media:Pdf:Fonts:{family}` files, else platform families through SkiaSharp; `.ttc` faces are extracted.
   Installed as PDFsharp's fallback resolver, so an application's own resolver still wins. Bold is never simulated.
 - Limits: `MaxInputBytes`, `MaxPages`. Refusals are `PdfRejectedException` with a `Reason` (`pdf_unreadable`,
-  `pdf_password_required`, `pdf_password_invalid`, `pdf_page_range_invalid`, `pdf_empty`, `pdf_too_large`) → 400.
+  `pdf_password_required`, `pdf_password_invalid`, `pdf_page_range_invalid`, `pdf_empty`, `pdf_too_large`,
+  `pdf_image_too_large`, `pdf_split_invalid`, `pdf_watermark_invalid`) → 400. A bad argument a user can send (a part
+  size under 1, an empty password, empty watermark text) is a refusal too, never an `ArgumentException`.
+- Untrusted-input budgets: `MaxImagePixels` (50 megapixels, read from a JPEG's header before `CompressAsync` allocates a
+  pixel; a bigger image is `pdf_image_too_large`); `MaxTotalImagePixels` (400 megapixels, the headers of all the JPEGs one
+  `CompressAsync` decodes together, checked before each decode; over it is `pdf_image_too_large`); `MaxTotalInputBytes` (250 MB, all the inputs of one merge or
+  images-to-PDF); `MaxSplitParts` (500) and `MaxOutputBytes` (500 MB, the parts of one split together, since each part
+  carries its own copy of the shared resources). A page list longer than `MaxPages` ranges is `pdf_page_range_invalid`,
+  and extraction stops at `MaxPages` pages instead of importing the whole list first. Split observes cancellation per part.
 - Stamps draw in unrotated page space; on a page with `/Rotate` they turn with it.
 - PDFsharp locks a document after `Save`: reading `PageCount` or anything else then throws "already saved", so
   read first.

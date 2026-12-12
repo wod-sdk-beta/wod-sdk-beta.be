@@ -13,6 +13,21 @@ public sealed record PdfOptions
     /// <summary>Gets or sets the most pages an input or result may have. Default 2000.</summary>
     public int MaxPages { get; set; } = 2000;
 
+    /// <summary>Gets or sets the most pixels one embedded JPEG may decode to when compressing, guarding against decompression bombs. Default 50 megapixels.</summary>
+    public long MaxImagePixels { get; set; } = 50_000_000;
+
+    /// <summary>Gets or sets the most pixels all the embedded JPEGs of one compress operation may decode to together. Default 400 megapixels.</summary>
+    public long MaxTotalImagePixels { get; set; } = 400_000_000;
+
+    /// <summary>Gets or sets the most bytes all the inputs of one merge or images-to-PDF operation may total. Default 250 MB.</summary>
+    public long MaxTotalInputBytes { get; set; } = 250L * 1024 * 1024;
+
+    /// <summary>Gets or sets the most parts one split may produce. Default 500.</summary>
+    public int MaxSplitParts { get; set; } = 500;
+
+    /// <summary>Gets or sets the most bytes all the parts of one split may total. Default 500 MB.</summary>
+    public long MaxOutputBytes { get; set; } = 500L * 1024 * 1024;
+
     /// <summary>Gets or sets the font family stamps use when they name none; null takes a sans-serif the platform has.</summary>
     public string? DefaultFontFamily { get; set; }
 

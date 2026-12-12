@@ -56,10 +56,11 @@ public sealed class PdfSharpPdfService(IOptionsMonitor<PdfOptions> options, IIma
         if (pdfs.Count == 0)
             throw new PdfRejectedException("pdf_empty", "Merging needs at least one PDF.");
 
+        var budget = new InputBudget(options.CurrentValue.MaxTotalInputBytes);
         using var output = new PdfDocument();
         foreach (var pdf in pdfs)
         {
-            using var source = Open(await ReadAsync(pdf, cancellationToken), PdfDocumentOpenMode.Import);
+            using var source = Open(await ReadAsync(pdf, cancellationToken, budget), PdfDocumentOpenMode.Import);
             foreach (var page in source.Pages)
                 output.AddPage(page);
             GuardPages(output.PageCount);
@@ -71,15 +72,28 @@ public sealed class PdfSharpPdfService(IOptionsMonitor<PdfOptions> options, IIma
     /// <inheritdoc />
     public async Task<IReadOnlyList<PdfResult>> SplitAsync(Stream pdf, int pagesPerPart, CancellationToken cancellationToken = default)
     {
-        ArgumentOutOfRangeException.ThrowIfLessThan(pagesPerPart, 1);
+        if (pagesPerPart < 1)
+            throw new PdfRejectedException("pdf_split_invalid", "A part needs at least one page.");
+
+        var limits = options.CurrentValue;
         using var source = Open(await ReadAsync(pdf, cancellationToken), PdfDocumentOpenMode.Import);
+        var partCount = (source.PageCount + (long)pagesPerPart - 1) / pagesPerPart;
+        if (partCount > limits.MaxSplitParts)
+            throw new PdfRejectedException("pdf_too_large", $"Splitting would make {partCount} parts, over the {limits.MaxSplitParts}-part limit.");
+
         var parts = new List<PdfResult>();
+        var total = 0L;
         for (var first = 0; first < source.PageCount; first += pagesPerPart)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             using var part = new PdfDocument();
             for (var index = first; index < Math.Min(first + pagesPerPart, source.PageCount); index++)
                 part.AddPage(source.Pages[index]);
-            parts.Add(Save(part));
+            var saved = Save(part);
+            total += saved.Content.Length;
+            if (total > limits.MaxOutputBytes)
+                throw new PdfRejectedException("pdf_too_large", $"The parts would total over the {limits.MaxOutputBytes}-byte output limit.");
+            parts.Add(saved);
         }
 
         return parts;
@@ -92,11 +106,14 @@ public sealed class PdfSharpPdfService(IOptionsMonitor<PdfOptions> options, IIma
         using var source = Open(await ReadAsync(pdf, cancellationToken), PdfDocumentOpenMode.Import);
         using var output = new PdfDocument();
         foreach (var number in Numbers(pages, source.PageCount))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            GuardPages(output.PageCount + 1);
             output.AddPage(source.Pages[number - 1]);
+        }
 
         if (output.PageCount == 0)
             throw new PdfRejectedException("pdf_empty", "The page list selects no pages.");
-        GuardPages(output.PageCount);
         return Save(output);
     }
 
@@ -139,10 +156,11 @@ public sealed class PdfSharpPdfService(IOptionsMonitor<PdfOptions> options, IIma
             throw new PdfRejectedException("pdf_empty", "A PDF of images needs at least one image.");
         GuardPages(images.Count);
 
+        var budget = new InputBudget(options.CurrentValue.MaxTotalInputBytes);
         using var document = new PdfDocument();
         foreach (var source in images)
         {
-            var bytes = await ReadAsync(source, cancellationToken);
+            var bytes = await ReadAsync(source, cancellationToken, budget);
             var probe = await imageService.ProbeAsync(new MemoryStream(bytes, writable: false), cancellationToken);
             var picture = await imageService.EditAsync(
                 new MemoryStream(bytes, writable: false),
@@ -188,10 +206,12 @@ public sealed class PdfSharpPdfService(IOptionsMonitor<PdfOptions> options, IIma
         document.Options.CompressContentStreams = true;
         document.Options.FlateEncodeMode = PdfFlateEncodeMode.BestCompression;
         var seen = new HashSet<PdfDictionary>(ReferenceEqualityComparer.Instance);
+        var limits = options.CurrentValue;
+        var budget = new PdfPixelBudget(limits.MaxImagePixels, limits.MaxTotalImagePixels);
         foreach (var page in document.Pages)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            PdfImageRecompressionMapper.Recompress(page.Elements.GetDictionary("/Resources"), spec, seen);
+            PdfImageRecompressionMapper.Recompress(page.Elements.GetDictionary("/Resources"), spec, seen, budget);
         }
 
         return Save(document);
@@ -201,7 +221,9 @@ public sealed class PdfSharpPdfService(IOptionsMonitor<PdfOptions> options, IIma
     public async Task<PdfResult> EncryptAsync(Stream pdf, PdfEncryptSpec spec, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(spec);
-        ArgumentException.ThrowIfNullOrEmpty(spec.OwnerPassword);
+        if (string.IsNullOrEmpty(spec.OwnerPassword))
+            throw new PdfRejectedException("pdf_password_required", "Encrypting needs an owner password.");
+
         using var document = Open(await ReadAsync(pdf, cancellationToken), PdfDocumentOpenMode.Modify);
         var security = document.SecuritySettings;
         security.OwnerPassword = spec.OwnerPassword;
@@ -221,7 +243,9 @@ public sealed class PdfSharpPdfService(IOptionsMonitor<PdfOptions> options, IIma
     /// <inheritdoc />
     public async Task<PdfResult> DecryptAsync(Stream pdf, string password, CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrEmpty(password);
+        if (string.IsNullOrEmpty(password))
+            throw new PdfRejectedException("pdf_password_required", "Decrypting needs the PDF's password.");
+
         var bytes = await ReadAsync(pdf, cancellationToken);
         try
         {
@@ -279,7 +303,9 @@ public sealed class PdfSharpPdfService(IOptionsMonitor<PdfOptions> options, IIma
     public async Task<PdfResult> AddWatermarkAsync(Stream pdf, PdfWatermarkSpec spec, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(spec);
-        ArgumentException.ThrowIfNullOrWhiteSpace(spec.Text);
+        if (string.IsNullOrWhiteSpace(spec.Text))
+            throw new PdfRejectedException("pdf_watermark_invalid", "A watermark needs text.");
+
         using var document = Open(await ReadAsync(pdf, cancellationToken), PdfDocumentOpenMode.Modify);
         var font = Font(spec.FontFamily, spec.FontSize, bold: true);
         var brush = new XSolidBrush(Color(spec.Color, spec.Opacity));
@@ -370,20 +396,25 @@ public sealed class PdfSharpPdfService(IOptionsMonitor<PdfOptions> options, IIma
         return XColor.FromArgb((int)Math.Round(Math.Clamp(opacity, 0, 1) * 255), color.Red, color.Green, color.Blue);
     }
 
-    private async Task<byte[]> ReadAsync(Stream source, CancellationToken cancellationToken)
+    private async Task<byte[]> ReadAsync(Stream source, CancellationToken cancellationToken, InputBudget? budget = null)
     {
         ArgumentNullException.ThrowIfNull(source);
         var limit = options.CurrentValue.MaxInputBytes;
+        var totalBinds = budget is not null && budget.Remaining < limit;
+        if (totalBinds)
+            limit = budget!.Remaining;
+
         using var buffer = new MemoryStream();
         var chunk = new byte[81920];
         int read;
         while ((read = await source.ReadAsync(chunk, cancellationToken)) > 0)
         {
             if (buffer.Length + read > limit)
-                throw new PdfRejectedException("pdf_too_large", $"The file is over the {limit}-byte input limit.");
+                throw new PdfRejectedException("pdf_too_large", totalBinds ? $"The inputs are over the {budget!.Limit}-byte total input limit." : $"The file is over the {limit}-byte input limit.");
             buffer.Write(chunk, 0, read);
         }
 
+        budget?.Spend(buffer.Length);
         return buffer.ToArray();
     }
 
@@ -436,11 +467,27 @@ public sealed class PdfSharpPdfService(IOptionsMonitor<PdfOptions> options, IIma
             throw new PdfRejectedException("pdf_too_large", $"The PDF has {pages} pages, over the {limit}-page limit.");
     }
 
-    private static IEnumerable<int> Numbers(IReadOnlyList<PdfPageRange> pages, int pageCount)
-        => pages.SelectMany(range => range.Pages(pageCount));
+    /// <summary>The pages the ranges name, in order; a list longer than <see cref="PdfOptions.MaxPages"/> ranges is refused up front.</summary>
+    private IEnumerable<int> Numbers(IReadOnlyList<PdfPageRange> pages, int pageCount)
+    {
+        var limit = options.CurrentValue.MaxPages;
+        if (pages.Count > limit)
+            throw new PdfRejectedException("pdf_page_range_invalid", $"The page list has {pages.Count} ranges, over the {limit}-range limit.");
+        return pages.SelectMany(range => range.Pages(pageCount));
+    }
 
-    private static IEnumerable<int> Selected(IReadOnlyList<PdfPageRange>? pages, int pageCount)
+    private IEnumerable<int> Selected(IReadOnlyList<PdfPageRange>? pages, int pageCount)
         => pages is null ? Enumerable.Range(1, pageCount) : Numbers(pages, pageCount).Distinct();
+
+    /// <summary>Counts the bytes one multi-input operation has read, so its inputs share one budget.</summary>
+    private sealed class InputBudget(long limit)
+    {
+        public long Limit { get; } = limit;
+
+        public long Remaining { get; private set; } = limit;
+
+        public void Spend(long bytes) => Remaining -= bytes;
+    }
 
     /// <summary>Saves the document; PDFsharp locks it once saved, so the page count is read first.</summary>
     private static PdfResult Save(PdfDocument document)

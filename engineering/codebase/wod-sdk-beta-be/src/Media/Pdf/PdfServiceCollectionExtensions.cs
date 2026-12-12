@@ -24,7 +24,9 @@ public static class PdfServiceCollectionExtensions
         services.AddModuleOptions(
             PdfOptions.SectionName,
             configure,
-            builder => builder.Validate(o => o.MaxInputBytes > 0 && o.MaxPages > 0, "PdfOptions limits must be positive."));
+            builder => builder.Validate(
+                o => o.MaxInputBytes > 0 && o.MaxPages > 0 && o.MaxImagePixels > 0 && o.MaxTotalImagePixels > 0 && o.MaxTotalInputBytes > 0 && o.MaxSplitParts > 0 && o.MaxOutputBytes > 0,
+                "PdfOptions limits must be positive."));
         services.AddImageProcessing();
         services.TryAddSingleton<IPdfService, PdfSharpPdfService>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IExceptionMappingRule, MediaExceptionMappingRule>());
