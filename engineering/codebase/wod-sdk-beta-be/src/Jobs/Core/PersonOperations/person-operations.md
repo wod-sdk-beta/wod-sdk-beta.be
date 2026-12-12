@@ -48,7 +48,9 @@ catch (OperationCanceledException) when (lease.CancelReason is not null)
 
 ## Scope
 
-- In process only, one tracker per host. A job on another replica needs a broker to hear the signal: repeat it there and
-  call the tracker on each host.
+- In process only, one tracker per host. A `SessionEnded` or `AccessLost` heard on one replica never cancels the same
+  person's operation running on another, so a revoked person's operation finishes there. A host that runs several
+  replicas must deliver the signal to every one of them through a broker and call the tracker on each host; a shared
+  signal channel is not built yet.
 - Core does not know Identity's events; Identity bridges them to `SessionEnded` and `AccessLost`.
 - The tracker is not durable: a restart forgets running leases and remembered signals, so re-check a resumed job's person.
