@@ -8,7 +8,9 @@ internal static class ImageColorMapper
 {
     public static SKColor Parse(string value)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(value);
+        if (string.IsNullOrWhiteSpace(value))
+            throw new ImageRejectedException("image_color_invalid", "A color is needed as #RRGGBB or #RRGGBBAA.");
+
         var hex = value.Trim().TrimStart('#');
         if (hex.Length is not (6 or 8) || !uint.TryParse(hex, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var packed))
             throw new ImageRejectedException("image_color_invalid", $"'{value}' is not a #RRGGBB or #RRGGBBAA color.");

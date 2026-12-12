@@ -24,6 +24,7 @@ public static class ImageServiceCollectionExtensions
             configure,
             builder => builder
                 .Validate(o => o.MaxInputBytes > 0 && o.MaxPixels > 0 && o.MaxOutputDimension > 0, "ImageOptions limits must be positive.")
+                .Validate(o => o.MaxOverlayTexts > 0 && o.MaxTextLength > 0 && o.MaxTileDraws > 0 && o.MaxCollagePixels > 0, "ImageOptions overlay and collage limits must be positive.")
                 .Validate(o => o.JpegQuality is >= 1 and <= 100 && o.WebpQuality is >= 1 and <= 100 && o.MinQuality is >= 1 and <= 100, "ImageOptions qualities must lie between 1 and 100."));
         services.TryAddSingleton<IImageService, SkiaImageService>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IExceptionMappingRule, MediaExceptionMappingRule>());

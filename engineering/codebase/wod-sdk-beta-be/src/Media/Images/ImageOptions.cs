@@ -16,6 +16,18 @@ public sealed record ImageOptions
     /// <summary>Gets or sets the widest or tallest a result may be, in pixels. Default 8192.</summary>
     public int MaxOutputDimension { get; set; } = 8192;
 
+    /// <summary>Gets or sets the most text overlays one edit or collage may draw. Default 16.</summary>
+    public int MaxOverlayTexts { get; set; } = 16;
+
+    /// <summary>Gets or sets the longest overlay text, in characters. Default 2000.</summary>
+    public int MaxTextLength { get; set; } = 2000;
+
+    /// <summary>Gets or sets the most draws one tiled watermark or tiled text may make, so a tiny tile cannot loop for ever. Default 10000.</summary>
+    public int MaxTileDraws { get; set; } = 10_000;
+
+    /// <summary>Gets or sets the most pixels all the images of one collage may decode to together. Default 800 megapixels.</summary>
+    public long MaxCollagePixels { get; set; } = 800_000_000;
+
     /// <summary>Gets or sets the JPEG quality when a spec names none. Default 85.</summary>
     public int JpegQuality { get; set; } = 85;
 

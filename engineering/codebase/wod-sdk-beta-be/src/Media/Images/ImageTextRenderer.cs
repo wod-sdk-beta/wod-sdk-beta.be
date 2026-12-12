@@ -6,7 +6,7 @@ namespace WoD.Sdk.Beta.Be.Media.Images;
 /// <param name="fonts">Finds the typeface each text needs.</param>
 internal sealed class ImageTextRenderer(SkiaFontRepository fonts)
 {
-    public void Render(SKCanvas canvas, int width, int height, TextOverlaySpec spec)
+    public void Render(SKCanvas canvas, int width, int height, TextOverlaySpec spec, ImageOptions limits, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(spec);
         if (string.IsNullOrWhiteSpace(spec.Text))
@@ -26,7 +26,7 @@ internal sealed class ImageTextRenderer(SkiaFontRepository fonts)
 
         if (spec.Tile)
         {
-            RenderTiled(canvas, width, height, spec, font, paint, lines, block, lineHeight, metrics.Ascent);
+            RenderTiled(canvas, width, height, spec, font, paint, lines, block, lineHeight, metrics.Ascent, limits.MaxTileDraws, cancellationToken);
             return;
         }
 
@@ -68,16 +68,24 @@ internal sealed class ImageTextRenderer(SkiaFontRepository fonts)
         List<string> lines,
         SKSize block,
         float lineHeight,
-        float ascent)
+        float ascent,
+        int maxDraws,
+        CancellationToken cancellationToken)
     {
         var stepX = block.Width + (font.Size * 3);
         var stepY = block.Height + (font.Size * 3);
         var reach = MathF.Sqrt((width * width) + (height * height));
+        var rows = Math.Ceiling((height + (2d * reach)) / stepY);
+        var columns = Math.Ceiling((width + (2d * reach)) / stepX);
+        if (!(stepX > 0 && stepY > 0) || rows * columns * lines.Count > maxDraws)
+            throw new ImageRejectedException("image_overlay_too_dense", $"A tiled text this small would be drawn more than {maxDraws} times; use a larger font or less text.");
+
         canvas.Save();
         canvas.RotateDegrees(spec.Rotation == 0 ? -30 : spec.Rotation, width / 2f, height / 2f);
-        var row = 0;
-        for (var y = -reach; y < height + reach; y += stepY, row++)
+        for (var row = 0; row < rows; row++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+            var y = -reach + (row * stepY);
             for (var x = -reach + (row % 2 * stepX / 2); x < width + reach; x += stepX)
             {
                 for (var index = 0; index < lines.Count; index++)

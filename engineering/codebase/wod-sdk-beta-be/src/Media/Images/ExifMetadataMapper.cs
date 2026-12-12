@@ -22,12 +22,12 @@ internal static class ExifMetadataMapper
 
         var big = tiff[0] == (byte)'M';
         var entries = new Dictionary<ushort, object>();
-        var visited = new HashSet<int>();
-        Read(tiff, big, (int)U32(tiff, 4, big), entries, visited, depth: 0);
+        var visited = new HashSet<long>();
+        Read(tiff, big, U32(tiff, 4, big), entries, visited, depth: 0);
 
         var gps = new Dictionary<ushort, object>();
         if (entries.TryGetValue(GpsPointer, out var gpsOffset) && gpsOffset is uint[] { Length: > 0 } pointer)
-            Read(tiff, big, (int)pointer[0], gps, visited, depth: 1);
+            Read(tiff, big, pointer[0], gps, visited, depth: 1);
 
         return new ImageMetadataResult
         {
@@ -74,43 +74,44 @@ internal static class ExifMetadataMapper
         {
             for (var position = 8; position + 12 <= file.Length;)
             {
-                var length = (int)BinaryPrimitives.ReadUInt32BigEndian(file[position..]);
-                if (length < 0 || position + 12 + length > file.Length)
+                var length = BinaryPrimitives.ReadUInt32BigEndian(file[position..]);
+                if ((long)position + 12 + length > file.Length)
                     break;
                 if (file.Slice(position + 4, 4).SequenceEqual("eXIf"u8))
-                    return file.Slice(position + 8, length);
-                position += 12 + length;
+                    return file.Slice(position + 8, (int)length);
+                position += 12 + (int)length;
             }
         }
         else if (file.Length > 12 && file[..4].SequenceEqual("RIFF"u8) && file.Slice(8, 4).SequenceEqual("WEBP"u8))
         {
             for (var position = 12; position + 8 <= file.Length;)
             {
-                var length = (int)BinaryPrimitives.ReadUInt32LittleEndian(file[(position + 4)..]);
-                if (length < 0 || position + 8 + length > file.Length)
+                var length = BinaryPrimitives.ReadUInt32LittleEndian(file[(position + 4)..]);
+                if ((long)position + 8 + length > file.Length)
                     break;
                 if (file.Slice(position, 4).SequenceEqual("EXIF"u8))
                 {
-                    var chunk = file.Slice(position + 8, length);
+                    var chunk = file.Slice(position + 8, (int)length);
                     return chunk.StartsWith("Exif\0\0"u8) ? chunk[6..] : chunk;
                 }
 
-                position += 8 + length + (length & 1);
+                position += 8 + (int)length + (int)(length & 1);
             }
         }
 
         return [];
     }
 
-    private static void Read(ReadOnlySpan<byte> tiff, bool big, int offset, Dictionary<ushort, object> entries, HashSet<int> visited, int depth)
+    /// <remarks>Offsets and lengths come from the file, so every bound is checked in <see cref="long"/> before it indexes the span.</remarks>
+    private static void Read(ReadOnlySpan<byte> tiff, bool big, long offset, Dictionary<ushort, object> entries, HashSet<long> visited, int depth)
     {
         if (depth > 2 || offset < 8 || offset + 2 > tiff.Length || !visited.Add(offset))
             return;
 
-        var count = U16(tiff, offset, big);
+        var count = U16(tiff, (int)offset, big);
         for (var index = 0; index < count && index < 512; index++)
         {
-            var entry = offset + 2 + (index * 12);
+            var entry = (int)offset + 2 + (index * 12);
             if (entry + 12 > tiff.Length)
                 return;
 
@@ -121,11 +122,11 @@ internal static class ExifMetadataMapper
             if (size == 0 || items == 0)
                 continue;
 
-            var start = size * items <= 4 ? entry + 8 : (int)U32(tiff, entry + 8, big);
-            if (start < 0 || start + (size * items) > tiff.Length)
+            long start = size * items <= 4 ? entry + 8 : U32(tiff, entry + 8, big);
+            if (start + (size * items) > tiff.Length)
                 continue;
 
-            var data = tiff.Slice(start, size * items).ToArray();
+            var data = tiff.Slice((int)start, size * items).ToArray();
             entries[tag] = type switch
             {
                 2 => Encoding.ASCII.GetString(data).TrimEnd('\0', ' '),
@@ -137,7 +138,7 @@ internal static class ExifMetadataMapper
         }
 
         if (depth == 0 && entries.TryGetValue(ExifPointer, out var exif) && exif is uint[] { Length: > 0 } pointer)
-            Read(tiff, big, (int)pointer[0], entries, visited, depth + 1);
+            Read(tiff, big, pointer[0], entries, visited, depth + 1);
     }
 
     private static string? Text(Dictionary<ushort, object> entries, ushort tag)

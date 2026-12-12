@@ -33,6 +33,8 @@ public sealed class SkiaImageService(IOptionsMonitor<ImageOptions> options) : II
     public async Task<ImageResult> EditAsync(Stream source, ImageEditSpec spec, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(spec);
+        var limits = options.CurrentValue;
+        ImageOverlayGuard.Check(limits, spec.Watermark, spec.Texts);
         using var data = await ReadAsync(source, cancellationToken);
         var (bitmap, format) = Decode(data, spec.AutoOrient);
         try
@@ -49,9 +51,9 @@ public sealed class SkiaImageService(IOptionsMonitor<ImageOptions> options) : II
             using (var canvas = new SKCanvas(bitmap))
             {
                 if (spec.Watermark is { } watermark)
-                    DrawWatermark(canvas, bitmap.Width, bitmap.Height, watermark);
+                    DrawWatermark(canvas, bitmap.Width, bitmap.Height, watermark, limits.MaxTileDraws, cancellationToken);
                 foreach (var text in spec.Texts)
-                    _text.Render(canvas, bitmap.Width, bitmap.Height, text);
+                    _text.Render(canvas, bitmap.Width, bitmap.Height, text, limits, cancellationToken);
             }
 
             var output = spec.Output.Format ?? (ImageFormatMapper.IsWritable(format) ? format : ImageFormat.Png);
@@ -74,65 +76,67 @@ public sealed class SkiaImageService(IOptionsMonitor<ImageOptions> options) : II
         if (spec.Width < 64 || spec.Width > limits.MaxOutputDimension)
             throw new ImageRejectedException("image_too_large", $"A collage must be 64 to {limits.MaxOutputDimension} pixels wide.");
 
-        var bitmaps = new List<SKBitmap>(sources.Count);
-        try
+        ImageOverlayGuard.Check(limits, spec.Texts);
+
+        using var first = await ReadAsync(sources[0], cancellationToken);
+        var (firstWidth, firstHeight) = Dimensions(first);
+        var count = sources.Count;
+        var columns = spec.Layout switch
         {
-            foreach (var source in sources)
+            CollageLayout.Row => count,
+            CollageLayout.Column => 1,
+            _ => Math.Clamp(spec.Columns ?? (int)Math.Ceiling(Math.Sqrt(count)), 1, count),
+        };
+        var rows = (int)Math.Ceiling(count / (double)columns);
+        var aspect = spec.CellAspectRatio ?? (firstWidth / (float)firstHeight);
+        var cellWidth = (spec.Width - (2f * spec.Padding) - ((columns - 1f) * spec.Gap)) / columns;
+        if (cellWidth < 8 || aspect <= 0)
+            throw new ImageRejectedException("collage_cells_too_small", "The collage leaves its cells under 8 pixels wide; widen it or reduce the gap.");
+
+        var cellHeight = cellWidth / aspect;
+        var height = (int)Math.Round((2f * spec.Padding) + (rows * cellHeight) + ((rows - 1f) * spec.Gap));
+        if (height > limits.MaxOutputDimension)
+            throw new ImageRejectedException("image_too_large", $"The collage would be {height} pixels tall, over the {limits.MaxOutputDimension} limit.");
+
+        using var collage = new SKBitmap(new SKImageInfo(spec.Width, height, SKImageInfo.PlatformColorType, SKAlphaType.Premul));
+        using (var canvas = new SKCanvas(collage))
+        {
+            canvas.Clear(ImageColorMapper.Parse(spec.Background));
+            var pixels = 0L;
+            for (var index = 0; index < count; index++)
             {
-                using var data = await ReadAsync(source, cancellationToken);
-                bitmaps.Add(Decode(data, autoOrient: true).Bitmap);
+                cancellationToken.ThrowIfCancellationRequested();
+                using var next = index == 0 ? null : await ReadAsync(sources[index], cancellationToken);
+                var data = next ?? first;
+                var (width, tall) = Dimensions(data);
+                pixels += (long)width * tall;
+                if (pixels > limits.MaxCollagePixels)
+                    throw new ImageRejectedException("image_too_large", $"The collage images decode to over the {limits.MaxCollagePixels}-pixel limit together.");
+
+                var row = index / columns;
+                var inRow = row == rows - 1 ? count - (row * columns) : columns;
+                var offset = (columns - inRow) * (cellWidth + spec.Gap) / 2;
+                var cell = SKRect.Create(
+                    spec.Padding + offset + (index % columns * (cellWidth + spec.Gap)),
+                    spec.Padding + (row * (cellHeight + spec.Gap)),
+                    cellWidth,
+                    cellHeight);
+
+                // One full decode lives at a time, shrunk to its cell before the next input is read.
+                using var decoded = Decode(data, autoOrient: true).Bitmap;
+                using var shrunk = Shrink(decoded, cell, spec.Fit == ImageFit.Cover);
+                canvas.Save();
+                if (spec.CornerRadius > 0)
+                    canvas.ClipRoundRect(new SKRoundRect(cell, spec.CornerRadius, spec.CornerRadius), antialias: true);
+                DrawInto(canvas, shrunk ?? decoded, cell, spec.Fit == ImageFit.Cover);
+                canvas.Restore();
             }
 
-            var count = bitmaps.Count;
-            var columns = spec.Layout switch
-            {
-                CollageLayout.Row => count,
-                CollageLayout.Column => 1,
-                _ => Math.Clamp(spec.Columns ?? (int)Math.Ceiling(Math.Sqrt(count)), 1, count),
-            };
-            var rows = (int)Math.Ceiling(count / (double)columns);
-            var aspect = spec.CellAspectRatio ?? (bitmaps[0].Width / (float)bitmaps[0].Height);
-            var cellWidth = (spec.Width - (2f * spec.Padding) - ((columns - 1f) * spec.Gap)) / columns;
-            if (cellWidth < 8 || aspect <= 0)
-                throw new ImageRejectedException("collage_cells_too_small", "The collage leaves its cells under 8 pixels wide; widen it or reduce the gap.");
-
-            var cellHeight = cellWidth / aspect;
-            var height = (int)Math.Round((2f * spec.Padding) + (rows * cellHeight) + ((rows - 1f) * spec.Gap));
-            if (height > limits.MaxOutputDimension)
-                throw new ImageRejectedException("image_too_large", $"The collage would be {height} pixels tall, over the {limits.MaxOutputDimension} limit.");
-
-            using var collage = new SKBitmap(new SKImageInfo(spec.Width, height, SKImageInfo.PlatformColorType, SKAlphaType.Premul));
-            using (var canvas = new SKCanvas(collage))
-            {
-                canvas.Clear(ImageColorMapper.Parse(spec.Background));
-                for (var index = 0; index < count; index++)
-                {
-                    var row = index / columns;
-                    var inRow = row == rows - 1 ? count - (row * columns) : columns;
-                    var offset = (columns - inRow) * (cellWidth + spec.Gap) / 2;
-                    var cell = SKRect.Create(
-                        spec.Padding + offset + (index % columns * (cellWidth + spec.Gap)),
-                        spec.Padding + (row * (cellHeight + spec.Gap)),
-                        cellWidth,
-                        cellHeight);
-                    canvas.Save();
-                    if (spec.CornerRadius > 0)
-                        canvas.ClipRoundRect(new SKRoundRect(cell, spec.CornerRadius, spec.CornerRadius), antialias: true);
-                    DrawInto(canvas, bitmaps[index], cell, spec.Fit == ImageFit.Cover);
-                    canvas.Restore();
-                }
-
-                foreach (var text in spec.Texts)
-                    _text.Render(canvas, collage.Width, collage.Height, text);
-            }
-
-            return Encode(collage, spec.Output.Format ?? ImageFormat.Jpeg, spec.Output, cancellationToken);
+            foreach (var text in spec.Texts)
+                _text.Render(canvas, collage.Width, collage.Height, text, limits, cancellationToken);
         }
-        finally
-        {
-            foreach (var bitmap in bitmaps)
-                bitmap.Dispose();
-        }
+
+        return Encode(collage, spec.Output.Format ?? ImageFormat.Jpeg, spec.Output, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -179,6 +183,23 @@ public sealed class SkiaImageService(IOptionsMonitor<ImageOptions> options) : II
         }
 
         return SKData.CreateCopy(buffer.GetBuffer().AsSpan(0, (int)buffer.Length));
+    }
+
+    /// <summary>The upright size from the header alone, without decoding a pixel.</summary>
+    private static (int Width, int Height) Dimensions(SKData data)
+    {
+        using var codec = OpenCodec(data);
+        return ImageOrientationMapper.Upright(codec.Info.Width, codec.Info.Height, codec.EncodedOrigin);
+    }
+
+    /// <summary>The source scaled down to what its cell will show, or null when the cell is no smaller than the source.</summary>
+    private static SKBitmap? Shrink(SKBitmap source, SKRect cell, bool cover)
+    {
+        var (across, down) = (cell.Width / source.Width, cell.Height / source.Height);
+        var scale = cover ? Math.Max(across, down) : Math.Min(across, down);
+        return scale >= 1f
+            ? null
+            : Scale(source, Math.Max(1, (int)Math.Round(source.Width * scale)), Math.Max(1, (int)Math.Round(source.Height * scale)));
     }
 
     private static SKCodec OpenCodec(SKData data)
@@ -281,7 +302,7 @@ public sealed class SkiaImageService(IOptionsMonitor<ImageOptions> options) : II
         return resized;
     }
 
-    private void DrawWatermark(SKCanvas canvas, int width, int height, ImageWatermarkSpec spec)
+    private void DrawWatermark(SKCanvas canvas, int width, int height, ImageWatermarkSpec spec, int maxDraws, CancellationToken cancellationToken)
     {
         using var data = SKData.CreateCopy(spec.Content);
         using var mark = Decode(data, autoOrient: true).Bitmap;
@@ -296,11 +317,17 @@ public sealed class SkiaImageService(IOptionsMonitor<ImageOptions> options) : II
             return;
         }
 
-        var row = 0;
-        for (var y = 0f; y < height; y += markHeight * 1.6f, row++)
+        var (stepX, stepY) = (markWidth * 1.6f, markHeight * 1.6f);
+        var rows = Math.Ceiling(height / (double)stepY);
+        var columns = Math.Ceiling(width / (double)stepX) + 1;
+        if (!(stepX > 0 && stepY > 0) || rows * columns > maxDraws)
+            throw new ImageRejectedException("image_overlay_too_dense", $"A tiled watermark this small would be drawn more than {maxDraws} times; widen it.");
+
+        for (var row = 0; row < rows; row++)
         {
-            for (var x = row % 2 * markWidth * 0.8f; x < width; x += markWidth * 1.6f)
-                canvas.DrawImage(image, SKRect.Create(x, y, markWidth, markHeight), sampling, paint);
+            cancellationToken.ThrowIfCancellationRequested();
+            for (var x = row % 2 * markWidth * 0.8f; x < width; x += stepX)
+                canvas.DrawImage(image, SKRect.Create(x, row * stepY, markWidth, markHeight), sampling, paint);
         }
     }
 

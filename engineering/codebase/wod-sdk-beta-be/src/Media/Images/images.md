@@ -34,5 +34,14 @@ var summary = await images.AnalyzeAsync(upload, ct);               // BlurHash, 
   HEIC/AVIF containers are not read.
 - Limits: `MaxInputBytes`, `MaxPixels` (decompression bombs), `MaxOutputDimension`; refusals are
   `ImageRejectedException` with a `Reason`, mapped to a 400 with that `messageKey`.
+- Overlay limits (specs are untrusted): `MaxOverlayTexts` (16), `MaxTextLength` (2000 characters), `MaxTileDraws` (10000
+  draws of one tiled watermark or tiled text). A spec outside them is `image_overlay_invalid` (watermark `RelativeWidth`
+  0.01-1, `FontSize` 4-1024, `RelativeFontSize` above 0 up to 1, `MaxWidth` 0.1-1, finite numbers) or
+  `image_overlay_too_dense` (the tiles would be drawn more than `MaxTileDraws` times); both loops count tiles up front and
+  observe cancellation.
+- Collage: inputs are read, decoded, shrunk to their cell and drawn one at a time, so one full decode is alive at once;
+  `MaxCollagePixels` (800 megapixels, from the headers) caps what all the inputs decode to together (`image_too_large`).
+- Metadata: a malformed or hostile EXIF block (lengths and offsets near `int.MaxValue`) yields what was read, never an
+  exception.
 - Writes JPEG, PNG and WebP; reads what the platform decodes (GIF first frame, BMP, ICO; HEIF/AVIF where supported).
 - Linux containers need `libfontconfig1` and at least one font package (`fonts-dejavu-core`) for texts.

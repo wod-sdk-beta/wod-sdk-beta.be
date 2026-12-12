@@ -58,6 +58,47 @@ public sealed class ImageMetadataTests
         (await Images.ReadMetadataAsync(new MemoryStream(edited.Content))).HasLocation.Should().BeFalse("re-encoding strips the location");
     }
 
+    [Fact]
+    public async Task Png_ShouldYieldNothing_WhenAChunkLengthOverflowsTheBoundsCheck()
+    {
+        byte[] file = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x7F, 0xFF, 0xFF, 0xF8, (byte)'e', (byte)'X', (byte)'I', (byte)'f', 0, 0, 0, 0, 0, 0];
+
+        var metadata = await Images.ReadMetadataAsync(new MemoryStream(file));
+
+        metadata.HasLocation.Should().BeFalse();
+        metadata.CameraMake.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Webp_ShouldYieldNothing_WhenAChunkLengthOverflowsTheBoundsCheck()
+    {
+        byte[] file = [.. "RIFF"u8, 0xF0, 0xFF, 0xFF, 0x7F, .. "WEBP"u8, .. "EXIF"u8, 0xF8, 0xFF, 0xFF, 0x7F, 0, 0, 0, 0];
+
+        var metadata = await Images.ReadMetadataAsync(new MemoryStream(file));
+
+        metadata.CameraMake.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Jpeg_ShouldYieldNothing_WhenTheIfdOffsetOverflowsTheBoundsCheck()
+    {
+        byte[] tiff = [0x49, 0x49, 0x2A, 0x00, 0xFE, 0xFF, 0xFF, 0x7F, 0, 0, 0, 0];
+
+        var metadata = await Images.ReadMetadataAsync(new MemoryStream(WithApp1(Encode(SKEncodedImageFormat.Jpeg), tiff)));
+
+        metadata.CameraMake.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Jpeg_ShouldSkipAnEntry_WhoseValueOffsetOverflowsTheBoundsCheck()
+    {
+        byte[] tiff = [0x49, 0x49, 0x2A, 0x00, 0x08, 0x00, 0x00, 0x00, 0x01, 0x00, 0x0F, 0x01, 0x02, 0x00, 0x0A, 0x00, 0x00, 0x00, 0xFC, 0xFF, 0xFF, 0x7F, 0, 0, 0, 0];
+
+        var metadata = await Images.ReadMetadataAsync(new MemoryStream(WithApp1(Encode(SKEncodedImageFormat.Jpeg), tiff)));
+
+        metadata.CameraMake.Should().BeNull();
+    }
+
     private static byte[] Encode(SKEncodedImageFormat format)
     {
         using var bitmap = new SKBitmap(32, 16);
