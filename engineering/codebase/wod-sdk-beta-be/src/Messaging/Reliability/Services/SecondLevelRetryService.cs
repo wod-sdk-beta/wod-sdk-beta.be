@@ -30,7 +30,6 @@ internal sealed partial class SecondLevelRetryService
         InMemoryEventBusOptions busOptions,
         DelayedRetryOptions delayedRetryOptions,
         TimeProvider timeProvider,
-        IEnumerable<ITransportCapabilities> capabilities,
         ILogger<SecondLevelRetryService> logger,
         IDelayedDeliveryService? scheduler = null,
         IEventFaultPolicy? faultPolicy = null,
@@ -40,7 +39,6 @@ internal sealed partial class SecondLevelRetryService
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(busOptions);
         ArgumentNullException.ThrowIfNull(delayedRetryOptions);
-        ArgumentNullException.ThrowIfNull(capabilities);
 
         _options = options;
         _timeProvider = timeProvider;
@@ -55,18 +53,8 @@ internal sealed partial class SecondLevelRetryService
         // The first-level budget this has to wait out, resolved exactly as DelayedRetryService resolves it.
         _firstLevelRetry = delayedRetryOptions.Retry ?? busOptions.Retry;
 
-        // Resolved once at construction: tier support is a property of the wiring, not of a message.
-        var transport = capabilities.FirstOrDefault();
-        var canSchedule = transport is not null && (transport.NativeDelay || transport.NativeScheduling);
-        IsActive = _options.Enabled && canSchedule && scheduler is not null;
-
-        if (_options.Enabled && !IsActive)
-        {
-            var reason = scheduler is null
-                ? "no IDelayedDeliveryService is registered"
-                : "the transport reports neither NativeDelay nor NativeScheduling";
-            LogInactive(reason);
-        }
+        // A registered scheduler is the capability; a host that opts in without one is refused at start (SecondLevelRetryRequirement).
+        IsActive = _options.Enabled && scheduler is not null;
     }
 
     /// <summary>True when an exhausted message is promoted to a delay tier rather than dead-lettered. False dead-letters it directly.</summary>
@@ -143,9 +131,6 @@ internal sealed partial class SecondLevelRetryService
         LogPromoted(envelope.MessageId, tier + 1, tiers.Count, delay);
         return true;
     }
-
-    [LoggerMessage(EventId = 6061, Level = LogLevel.Warning, Message = "Second-level retry is enabled but {Reason}; an exhausted message dead-letters immediately as before")]
-    private partial void LogInactive(string reason);
 
     [LoggerMessage(EventId = 6062, Level = LogLevel.Warning, Message = "Promoted message {MessageId} to second-level retry tier {Tier} of {TierCount}; next attempt in {Delay}")]
     private partial void LogPromoted(string messageId, int tier, int tierCount, TimeSpan delay);

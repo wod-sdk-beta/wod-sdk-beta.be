@@ -130,7 +130,7 @@ Moves the backoff out of the consume slot: the failed delivery is re-published w
 | `DelayedRetryOptions.Enabled` | Default `false` — opt in with `AddDelayedEventRetry(…)`. The two modes differ in observable semantics: a retry arrives as a **fresh delivery** (the whole filter chain re-runs, not just the core), the message is acknowledged between attempts (broker redelivery timers, prefetch accounting and in-flight metrics see it leave and come back), and the attempt number rides `EventEnvelopeModel.DeliveryCount` instead of a local. |
 | `DelayedRetryOptions.Retry` | `null` (default) shares the in-process pipeline's schedule, so relocating the wait does not silently change the policy. Set it to give the re-enqueue loop its own budget. |
 
-Requires a transport that can hold a message until a future instant (`NativeDelay` / `NativeScheduling`) plus a registered `IEventScheduler`; where either is missing the in-process delay is used and the downgrade is logged **once at startup**, not per message. Three independent stops prevent an infinite redelivery loop. A `DeadLetter` verdict or an exhausted budget falls through to the normal dead-letter path.
+A registered `IDelayedDeliveryService` is the capability: the in-memory transport registers its own, Azure Service Bus registers `TransportScheduledDeliveryService` (it holds the message until `NotBeforeUtc`), and the EF scheduled-message store is the scheduler for every other broker. With `DelayedRetryOptions.Enabled` and no scheduler the host **refuses to start** (`DelayedRetryRequirement`) instead of falling back to the in-process delay. A delayed publish (`PublishOptions.Delay`) on a transport that cannot hold it goes to the scheduler, and throws `NotSupportedException` before any side effect when there is none. Three independent stops prevent an infinite redelivery loop. A `DeadLetter` verdict or an exhausted budget falls through to the normal dead-letter path.
 
 ### EF reliability (`…Messaging.Reliability.Ef`)
 
@@ -341,7 +341,7 @@ builder.Services.AddEventFaultClassification(rules => rules
 ```csharp
 builder.Services.AddDelayedEventRetry(o => o.Retry = new RetryConfig(MaxAttempts: 6));
 // needs a transport with NativeDelay/NativeScheduling + an IEventScheduler;
-// otherwise the in-process delay is kept and the downgrade is logged once at startup.
+// otherwise the host refuses to start.
 ```
 
 ### Example D — pause the bus from an ops endpoint

@@ -28,6 +28,9 @@ public abstract class SagaStateMachine<TState>
     /// <summary>The machine's name, used in logs. Defaults to the type name.</summary>
     public virtual string Name => GetType().Name;
 
+    /// <summary>True when the machine schedules at least one timeout, which needs a transport that delays or a scheduler.</summary>
+    internal bool DeclaresTimeouts => _timeoutNames.Count > 0;
+
     /// <summary>Every event type the machine reacts to — the set <c>AddSaga</c> turns into handler registrations and broker bindings.</summary>
     public IReadOnlyCollection<Type> ObservedEventTypes => [.. _bindings.Keys];
 

@@ -45,6 +45,10 @@ public static class SagaServiceCollectionExtensions
         services.TryAddSingleton<SagaStateMachine<TState>>(machine);
         services.TryAddSingleton<SagaService<TState>>();
 
+        // Timeouts ride the bus with Delay, so a transport that cannot delay needs a scheduler; the host checks at start.
+        if (machine.DeclaresTimeouts)
+            Reliability.MessagingRequirementServiceCollectionExtensions.AddMessagingRequirement(services, new SagaTimeoutRequirement(machine.Name));
+
         var dispatchers = GetOrAddDispatcherRegistry(services);
         var typeRegistry = GetOrAddMessageTypeRegistry(services);
 

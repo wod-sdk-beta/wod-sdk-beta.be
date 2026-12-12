@@ -30,7 +30,6 @@ internal sealed partial class DelayedRetryService
         InMemoryEventBusOptions busOptions,
         IRetryPolicy retryPolicy,
         TimeProvider timeProvider,
-        IEnumerable<ITransportCapabilities> capabilities,
         ILogger<DelayedRetryService> logger,
         IDelayedDeliveryService? scheduler = null,
         IEventFaultPolicy? faultPolicy = null,
@@ -38,7 +37,6 @@ internal sealed partial class DelayedRetryService
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(busOptions);
-        ArgumentNullException.ThrowIfNull(capabilities);
         ArgumentNullException.ThrowIfNull(retryPolicy);
 
         _options = options;
@@ -52,24 +50,13 @@ internal sealed partial class DelayedRetryService
         // An unregistered policy resolves to retry-everything.
         _faultPolicy = faultPolicy ?? EventFaultPolicy.RetryAll;
 
-        // Resolved once at construction, so the downgrade logs once instead of on every consume.
-        var transport = capabilities.FirstOrDefault();
-        var canSchedule = transport is not null && (transport.NativeDelay || transport.NativeScheduling);
-        IsActive = _options.Enabled && canSchedule && scheduler is not null;
-
-        if (_options.Enabled && !IsActive)
-        {
-            var reason = scheduler is null
-                ? "no IDelayedDeliveryService is registered"
-                : "the transport reports neither NativeDelay nor NativeScheduling";
-            LogInProcessDelayFallback(reason);
-        }
+        // A registered scheduler is the capability; a host that opts in without one is refused at start (DelayedRetryRequirement).
+        IsActive = _options.Enabled && scheduler is not null;
     }
 
     /// <summary>
     /// True when a failed delivery is re-enqueued rather than retried in place. False leaves every retry in the
-    /// in-process loop — the option is off, no scheduler is registered, or the transport cannot hold a message until a
-    /// future instant.
+    /// in-process loop — the option is off or no scheduler is registered (a host that opted in without one is refused at start).
     /// </summary>
     public bool IsActive { get; }
 
@@ -136,9 +123,6 @@ internal sealed partial class DelayedRetryService
         LogReEnqueued(envelope.MessageId, attempt, config.MaxAttempts, delay.Value);
         return true;
     }
-
-    [LoggerMessage(EventId = 6051, Level = LogLevel.Warning, Message = "Delayed retry is enabled but {Reason}; retries fall back to an in-process delay that holds the consumer slot")]
-    private partial void LogInProcessDelayFallback(string reason);
 
     [LoggerMessage(EventId = 6052, Level = LogLevel.Debug, Message = "Re-enqueued message {MessageId} for attempt {Attempt} of {MaxAttempts} in {Delay}")]
     private partial void LogReEnqueued(string messageId, int attempt, int maxAttempts, TimeSpan delay);

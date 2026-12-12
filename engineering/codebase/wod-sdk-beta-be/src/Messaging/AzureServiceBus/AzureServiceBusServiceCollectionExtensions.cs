@@ -5,6 +5,7 @@ using System.Text;
 using Azure.Messaging.ServiceBus;
 using Azure.Messaging.ServiceBus.Administration;
 using Microsoft.Extensions.DependencyInjection;
+using WoD.Sdk.Beta.Be.Messaging.Reliability;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -61,6 +62,9 @@ public static class AzureServiceBusServiceCollectionExtensions
         var assemblies = handlerAssemblies is { Length: > 0 } ? handlerAssemblies : [Assembly.GetCallingAssembly()];
         services.AddEventHandlersFromAssemblies(assemblies);
         services.AddEventResilienceDefaults();
+
+        // Service Bus holds a message until an absolute instant, so the scheduler is the transport itself.
+        services.TryAddSingleton<IDelayedDeliveryService, TransportScheduledDeliveryService>();
 
         // After the handler scan: rules come from the registered IEventHandler<> descriptors, so a later type gets none.
         services.AddMessageTopology();

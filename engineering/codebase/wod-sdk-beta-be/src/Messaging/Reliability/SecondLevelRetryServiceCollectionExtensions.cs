@@ -20,6 +20,7 @@ public static class SecondLevelRetryServiceCollectionExtensions
     /// <remarks>
     ///   - a promoted message reaches neither the consumed nor the dead-lettered counter, so alerting on dead-letter volume under-reports
     ///   - order against <c>AddConsumeInterceptor&lt;T&gt;()</c> decides where in the chain the promotion sits
+    ///   - needs an <see cref="IDelayedDeliveryService"/>; the host refuses to start when it is enabled and none is registered
     ///   - composes with <c>AddDelayedEventRetry()</c>, which moves the first level off the consume slot
     /// </remarks>
     public static IServiceCollection AddSecondLevelEventRetry(this IServiceCollection services, Action<SecondLevelRetryOptions>? configure = null)
@@ -37,6 +38,7 @@ public static class SecondLevelRetryServiceCollectionExtensions
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<SecondLevelRetryService>();
         services.AddSingleton<IConsumeInterceptor, RetryingConsumeInterceptor>();
+        services.AddMessagingRequirement(new SecondLevelRetryRequirement());
         return services;
     }
 }

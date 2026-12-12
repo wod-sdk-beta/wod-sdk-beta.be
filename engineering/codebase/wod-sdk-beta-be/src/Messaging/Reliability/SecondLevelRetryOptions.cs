@@ -15,8 +15,8 @@ namespace WoD.Sdk.Beta.Be.Messaging.Reliability;
 /// </summary>
 /// <remarks>
 ///   - use for a fault that clears in minutes or hours — a downstream outage, a rate limit
-///   - needs an <see cref="IDelayedDeliveryService"/> and a transport reporting <see cref="ITransportCapabilities.NativeDelay"/> or <see cref="ITransportCapabilities.NativeScheduling"/>
-///   - stays inactive when either is missing
+///   - every tier is held by the registered <see cref="IDelayedDeliveryService"/>; the transport's own delay support does not matter
+///   - enabled with no scheduler, the host refuses to start naming <c>AddEfScheduledDelivery</c>, instead of staying inactive
 /// </remarks>
 public sealed record SecondLevelRetryOptions
 {

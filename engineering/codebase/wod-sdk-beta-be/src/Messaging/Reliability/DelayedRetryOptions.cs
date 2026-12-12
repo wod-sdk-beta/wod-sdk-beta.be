@@ -17,6 +17,8 @@ namespace WoD.Sdk.Beta.Be.Messaging.Reliability;
 ///   - each attempt is a fresh delivery, so the whole consume filter chain re-runs, not only the core
 ///   - each attempt acknowledges the failed delivery, so broker redelivery timers, prefetch accounting and in-flight metrics see it leave and come back
 ///   - a custom <see cref="IEventResiliencePipeline"/> must stop after one attempt, or a message pays both loops
+///   - the re-publish goes to the registered <see cref="IDelayedDeliveryService"/>, addressed to the failing endpoint
+///   - enabled with no scheduler, the host refuses to start naming <c>AddEfScheduledDelivery</c>, instead of falling back to the in-process loop
 /// </remarks>
 public sealed record DelayedRetryOptions
 {

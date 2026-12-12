@@ -96,8 +96,12 @@ stalled partition and a database lock's lifetime into a handler's problem.
 
 `.Schedule<TTimeout>(delay, factory)` publishes the timeout **by type** after the state write commits.
 
-- delivery: transport delay (`NativeDelay`/`NativeScheduling` → `IEventScheduler` on the in-memory path) → a
-  registered `IEventScheduler` → an in-process timer, logged once at startup as non-durable.
+- delivery: the timeout is an ordinary bus publish with `Delay`, so the bus picks the route: the transport's own delay
+  (`NativeDelay`/`NativeScheduling`), else the registered `IDelayedDeliveryService`. There is no in-process timer.
+- a saga that declares timeouts on a transport that cannot delay, with no scheduler registered, **refuses to start**
+  (`SagaTimeoutRequirement`; the fix is `AddEfScheduledDelivery<TContext>()`).
+- delivery is at-least-once, and a timeout survives a restart only with a durable scheduler. The window between the state
+  save and the timeout publish is unchanged: a crash there loses that timeout.
 - `.Unschedule<TTimeout>()` cannot recall an accepted message. The instance forgets the token it minted
   (`ISagaState.TimeoutTokens`, persisted); an arriving timeout whose token no longer matches is dropped.
 

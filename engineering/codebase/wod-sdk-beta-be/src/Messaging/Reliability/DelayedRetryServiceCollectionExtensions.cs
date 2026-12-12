@@ -19,8 +19,8 @@ public static class DelayedRetryServiceCollectionExtensions
     /// <param name="configure">Optional overrides — chiefly a retry schedule of its own; the call itself is the opt-in.</param>
     /// <remarks>
     ///   - order-independent relative to the transport and resilience registrations
-    ///   - needs a delay-capable transport and an <see cref="IDelayedDeliveryService"/>, or the in-process delay stays
-    ///   - the downgrade logs once at startup
+    ///   - needs an <see cref="IDelayedDeliveryService"/>: a registered scheduler is the capability
+    ///   - the host refuses to start when it is enabled and none is registered
     /// </remarks>
     public static IServiceCollection AddDelayedEventRetry(this IServiceCollection services, Action<DelayedRetryOptions>? configure = null)
     {
@@ -43,6 +43,7 @@ public static class DelayedRetryServiceCollectionExtensions
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<IRetryPolicy, RetryPolicy>();
         services.TryAddSingleton<DelayedRetryService>();
+        services.AddMessagingRequirement(new DelayedRetryRequirement());
         return services;
     }
 }

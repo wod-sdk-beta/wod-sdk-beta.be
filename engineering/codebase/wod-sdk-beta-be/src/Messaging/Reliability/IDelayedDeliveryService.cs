@@ -6,7 +6,9 @@ namespace WoD.Sdk.Beta.Be.Messaging.Reliability;
 /// <remarks>
 ///   - carries delayed retry too (<see cref="DelayedRetryOptions"/>) — a dropped envelope drops the retry
 ///   - only a durable implementation keeps re-enqueued retries across a restart
-///   - used only on a transport reporting <c>NativeDelay</c>/<c>NativeScheduling</c>
+///   - one route for every delay: the bus hands a delayed publish or a saga timeout here when its transport cannot delay (no <c>NativeDelay</c>/<c>NativeScheduling</c>)
+///   - a delayed publish with none registered throws <see cref="NotSupportedException"/> before anything is sent
+///   - the host refuses to start when a delay feature is enabled and nothing can serve it
 /// </remarks>
 public interface IDelayedDeliveryService
 {

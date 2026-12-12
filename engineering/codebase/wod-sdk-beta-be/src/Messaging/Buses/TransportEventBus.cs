@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using Microsoft.Extensions.Logging;
+using WoD.Sdk.Beta.Be.Messaging.Reliability;
 using WoD.Sdk.Beta.Be.Messaging.Services;
 using WoD.Sdk.Beta.Be.Messaging.Models;
 using WoD.Sdk.Beta.Be.Messaging.Transport;
@@ -22,9 +23,14 @@ internal sealed class TransportEventBus(
     TimeProvider timeProvider,
     IMessagingMetricsService metrics,
     IEnumerable<IPublishObservingInterceptor> publishObservers,
+    IEnumerable<ITransportCapabilities> capabilities,
     ILogger<TransportEventBus> logger,
-    ClaimCheckOffloader? claimCheck = null) : IEventBus
+    ClaimCheckOffloader? claimCheck = null,
+    IDelayedDeliveryService? scheduler = null) : IEventBus
 {
+    // The first registered transport's capabilities decide whether it holds a delayed message itself.
+    private readonly bool _transportDelays = capabilities.FirstOrDefault() is { } transport && (transport.NativeDelay || transport.NativeScheduling);
+
     // Materialized once: the send path only pays a length check when nothing is observing.
     private readonly IPublishObservingInterceptor[] _publishObservers = [.. publishObservers];
 
@@ -65,6 +71,11 @@ internal sealed class TransportEventBus(
         var notBefore = delay is { } d && d > TimeSpan.Zero ? now + d : (DateTimeOffset?)null;
         var id = messageId ?? Guid.NewGuid().ToString("N");
 
+        // A transport that cannot hold the message hands it to the scheduler; with none, refuse before any side effect.
+        var divert = notBefore is not null && !_transportDelays;
+        if (divert && scheduler is null)
+            throw new NotSupportedException($"A delayed publish needs a transport that delays natively or a registered IDelayedDeliveryService; {sendTransport.GetType().Name} delays nothing. Call AddEfScheduledDelivery<TContext>().");
+
         using var activity = MessagingDiagnosticConstants.Source.StartActivity(destination, ActivityKind.Producer);
         if (activity is not null)
         {
@@ -101,7 +112,10 @@ internal sealed class TransportEventBus(
 
         try
         {
-            await sendTransport.SendAsync(envelope, cancellationToken);
+            if (divert)
+                await scheduler!.ScheduleAsync(envelope, notBefore!.Value, cancellationToken);
+            else
+                await sendTransport.SendAsync(envelope, cancellationToken);
         }
         // With no observer registered the catch is never entered and the fault propagates untouched.
         catch (Exception ex) when (_publishObservers.Length != 0 && !ObservingInterceptorExtensions.IsCancellation(ex, cancellationToken))
