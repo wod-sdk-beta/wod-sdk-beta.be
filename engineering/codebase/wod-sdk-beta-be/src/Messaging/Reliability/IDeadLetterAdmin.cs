@@ -16,6 +16,7 @@ namespace WoD.Sdk.Beta.Be.Messaging.Reliability;
 ///   - transport-neutral — every operation routes through <see cref="IDeadLetterRepository"/>
 ///   - by-id lookup and purge need <see cref="IDeadLetterQueryRepository"/>, else <see cref="RedriveOutcome.NotSupported"/> or a <see cref="NotSupportedException"/>
 ///   - redrive stamps the marker on the stored record, then replays via <see cref="IDeadLetterRepository.ReplayAsync"/>
+///   - on a broker, the records are the ones a durable store (<c>AddEfDeadLetterStore&lt;TContext&gt;()</c>) took; the broker's own dead-letter queue is not read, and purge is the retention tool
 /// </remarks>
 public interface IDeadLetterAdmin
 {

@@ -27,7 +27,7 @@
 - An opted-in feature with nothing to serve it (delayed retry, second-level retry, a saga that declares timeouts, with no scheduler on a transport that cannot delay) **MUST** refuse at host start, naming each feature and the fix, rather than fall back silently.
 - A duplicate `MessageId` (seen by `IInboxProcessor`) **MUST** be acknowledged and skipped.
 - A delivery's ordinal is `Math.Max(DeliveryCount, 1)`: the in-memory channel starts a message at 0 and every broker at 1. A delayed retry **MUST** be scheduled with `DeliveryCount = ordinal + 1` and **MUST** stop once `ordinal >= MaxAttempts`, so `MaxAttempts = 3` runs the handler three times on every transport.
-- `IDeadLetterRepository.ReplayAsync` **MUST** re-deliver to the original destination with `DeliveryCount` reset to 0.
+- `IDeadLetterRepository.ReplayAsync` **MUST** re-deliver to the endpoint that gave the message up (`wod-target-endpoint`) with `DeliveryCount` reset to 0. A durable store (`IDurableDeadLetterRepository`) **MUST** receive a dead letter before the broker is acknowledged, and the transport's own dead-letter queue **MUST** take only what the store could not (a failed write, an unparseable message, a transport's own delivery limit). `AddDeadLetterAdmin` on a broker without a durable store **MUST** refuse to start.
 - Scheduled delivery (`Delay` / `IEventScheduler`) **MUST NOT** deliver before `NotBeforeUtc`. The in-memory scheduler **MAY** drop scheduled messages on shutdown.
 
 ## Concurrency & runtime control

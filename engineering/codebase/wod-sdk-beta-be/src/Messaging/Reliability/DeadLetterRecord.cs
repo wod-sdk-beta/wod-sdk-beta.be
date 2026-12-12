@@ -39,6 +39,9 @@ public sealed record DeadLetterRecord
     /// <summary>Administration state. <see cref="DeadLetterState.Quarantined"/> holds the record back from redrive.</summary>
     public DeadLetterState State { get; init; } = DeadLetterState.DeadLettered;
 
+    /// <summary>The consume endpoint that gave the message up, when the topology names one; a redrive is addressed to it alone. Null on the in-memory transport.</summary>
+    public string? Endpoint { get; init; }
+
     /// <summary>
     /// Redrive count including the marker carried on the envelope itself — the number the infinite-redrive guard uses.
     /// </summary>

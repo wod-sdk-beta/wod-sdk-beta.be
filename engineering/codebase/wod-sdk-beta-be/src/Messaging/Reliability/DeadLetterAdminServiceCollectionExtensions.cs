@@ -19,7 +19,8 @@ public static class DeadLetterAdminServiceCollectionExtensions
     /// <param name="configure">Optional overrides — chiefly <see cref="DeadLetterAdminOptions.MaxRedrives"/>.</param>
     /// <remarks>
     ///   - call in any order relative to the transport — the store is resolved on first use
-    ///   - for cross-source browse, by-id lookup and purge, pair with <see cref="AddInMemoryDeadLetterQueryStore"/> or a broker store implementing <see cref="IDeadLetterQueryRepository"/>
+    ///   - on a broker host, pair it with <c>AddEfDeadLetterStore&lt;TContext&gt;()</c> (or another <see cref="IDurableDeadLetterRepository"/>): without one the host refuses to start, because a broker settles into its own dead-letter queue, which the admin cannot read
+    ///   - on the in-memory transport, for cross-source browse, by-id lookup and purge, pair it with <see cref="AddInMemoryDeadLetterQueryStore"/>
     /// </remarks>
     public static IServiceCollection AddDeadLetterAdmin(this IServiceCollection services, Action<DeadLetterAdminOptions>? configure = null)
     {
@@ -31,6 +32,7 @@ public static class DeadLetterAdminServiceCollectionExtensions
 
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<IDeadLetterAdmin, DeadLetterAdmin>();
+        services.AddMessagingRequirement(new DeadLetterAdminRequirement());
         return services;
     }
 
@@ -40,8 +42,8 @@ public static class DeadLetterAdminServiceCollectionExtensions
     /// </summary>
     /// <param name="services">The service collection.</param>
     /// <remarks>
-    ///   - overrides a broker adapter's store too, so call it only where the process is the dead-letter terminus
-    ///   - a broker with a native DLQ implements <see cref="IDeadLetterQueryRepository"/> in its own store instead
+    ///   - replaces the EF dead-letter store too (the last call wins), and a broker then settles into its own dead-letter queue again, so call it only where the process is the dead-letter terminus
+    ///   - not durable: a broker host with the admin and only this store refuses to start
     ///   - state is process-local and does not survive a restart
     /// </remarks>
     public static IServiceCollection AddInMemoryDeadLetterQueryStore(this IServiceCollection services)

@@ -19,6 +19,21 @@ internal sealed class StoredEnvelopeCodec(IMessageSerializer serializer, IMessag
     public StoredEnvelope Encode(EventEnvelopeModel envelope)
     {
         ArgumentNullException.ThrowIfNull(envelope);
+        return new StoredEnvelope(
+            envelope.MessageId,
+            envelope.Destination,
+            typeMapper.ToTypeToken(envelope.BodyType),
+            envelope.RawBodyType is { } wire ? typeMapper.ToTypeToken(wire) : null,
+            serializer.ContentType,
+            envelope.ToWireBody(serializer),
+            EncodeMetadata(envelope));
+    }
+
+    /// <summary>Encode only the fields no column holds, for a store that rewrites a row's metadata and leaves its payload as stored.</summary>
+    /// <param name="envelope">The envelope.</param>
+    public string EncodeMetadata(EventEnvelopeModel envelope)
+    {
+        ArgumentNullException.ThrowIfNull(envelope);
         var metadata = new StoredEnvelopeMetadata(
             envelope.OccurredOnUtc,
             envelope.ReplyTo,
@@ -32,15 +47,7 @@ internal sealed class StoredEnvelopeCodec(IMessageSerializer serializer, IMessag
             envelope.TimeToLive is { } ttl ? XmlConvert.ToString(ttl) : null,
             envelope.Headers.Count == 0 ? null : new Dictionary<string, string>(envelope.Headers, StringComparer.Ordinal),
             envelope.RawBody is null ? null : true);
-
-        return new StoredEnvelope(
-            envelope.MessageId,
-            envelope.Destination,
-            typeMapper.ToTypeToken(envelope.BodyType),
-            envelope.RawBodyType is { } wire ? typeMapper.ToTypeToken(wire) : null,
-            serializer.ContentType,
-            envelope.ToWireBody(serializer),
-            JsonSerializer.Serialize(metadata, StoredEnvelopeJsonContext.Default.StoredEnvelopeMetadata));
+        return JsonSerializer.Serialize(metadata, StoredEnvelopeJsonContext.Default.StoredEnvelopeMetadata);
     }
 
     /// <summary>Decode stored columns into an envelope, an unknown type token, or an error.</summary>

@@ -181,6 +181,46 @@ CREATE INDEX IF NOT EXISTS ix_scheduled_messages_next_attempt_at ON scheduled_me
 - **One service per table** — like the outbox, the store assumes one service reads each table.
 - **In-memory** — the store also works on the in-memory transport: its send path hands a future envelope to the scheduler, which is now the store.
 
+## Dead letters (`dead_letter_messages`)
+
+The durable dead-letter store: what the consume pipeline gave up on is written here on every transport, then browsed, redriven to the failing endpoint, quarantined and purged through `IDeadLetterAdmin`.
+Wire-up: call `modelBuilder.ApplyDeadLetterModel();` in `OnModelCreating`, add the migration below, then `services.AddEfDeadLetterStore<AppDbContext>();` beside `AddDeadLetterAdmin()`.
+`AddEfDeadLetterStore` registers `EfDeadLetterRepository<TContext>` as the `IDeadLetterRepository` (a marked `IDurableDeadLetterRepository`); a second call for one context does nothing, and a later `AddInMemoryDeadLetterQueryStore()` replaces it (the last call wins).
+
+Migration, authored by the application for the bespoke migrator as `Migrations/NNN-add-dead-letter-messages/Apply.sql`, with `Rollback.sql` = `DROP TABLE IF EXISTS dead_letter_messages;`:
+
+```sql
+CREATE TABLE IF NOT EXISTS dead_letter_messages (              -- IDurableDeadLetterRepository: what the consume pipeline gave up on
+    message_id       varchar(200) NOT NULL,
+    source           varchar(400) NOT NULL,                    -- DeadLetterRecord.Destination: the endpoint, else the envelope destination
+    endpoint         varchar(400) NULL,                        -- DeadLetterRecord.Endpoint: a redrive is addressed to it alone
+    reason           text         NOT NULL,
+    exception_type   varchar(500) NULL,
+    type             varchar(500) NOT NULL,
+    wire_type        varchar(500) NULL,
+    content_type     varchar(100) NOT NULL,
+    payload          bytea        NOT NULL,
+    envelope_json    text         NOT NULL,                    -- carries the wod-dl-redrive-count marker in its headers
+    dead_lettered_at timestamptz  NOT NULL,
+    redrive_count    int          NOT NULL,
+    last_redriven_at timestamptz  NULL,
+    state            varchar(20)  NOT NULL,                    -- dead_lettered | quarantined
+    CONSTRAINT pk_dead_letter_messages PRIMARY KEY (message_id)
+);
+CREATE INDEX IF NOT EXISTS ix_dead_letter_messages_source ON dead_letter_messages (source, dead_lettered_at);
+CREATE INDEX IF NOT EXISTS ix_dead_letter_messages_dead_lettered_at ON dead_letter_messages (dead_lettered_at);
+```
+
+- **Store first.** With a durable store registered, the consume pipeline writes each dead letter to it and only then acknowledges the broker. The envelope uses the same stored-envelope codec as `scheduled_messages` (columns for what an operator filters on, `envelope_json` for the rest, `payload` for the wire bytes), so a claim-checked or compressed body is kept byte for byte.
+- **What stays in the broker's own dead-letter queue.** A store write that fails (the pipeline logs 6086 and settles natively), a message the transport cannot parse, Redis Streams' own delivery-limit exhaustion, and Service Bus `MaxDeliveryCount`. Nothing drains that queue into the table yet.
+- **Key.** `message_id` is the primary key, so a second death of one message is an upsert (the latest reason, instant and exception win). A concurrent first death of one id repeats once as an update.
+- **Browse.** SQL narrows on source, time and state; exception type, reason and the effective redrive count are the query's own `Matches`, so the meaning equals the in-memory store's. A row whose type this process no longer knows (or whose JSON is broken) is still listed, with its payload as the body (log 6088), and can be purged but not redriven: the admin reports `Failed` and keeps the row.
+- **Redrive.** `ReplayAsync` sends first and deletes the row only when its `dead_lettered_at` still matches what it loaded, so a fresh death of the same message is kept and a crash in between repeats the send under the same message id, which the inbox dedupes (at least once). The copy has `DeliveryCount` reset to 0 and is addressed to the endpoint that gave it up (`wod-target-endpoint`, and its own key as the destination where the topology binds it). The admin stamps the `wod-dl-redrive-count` marker through `UpdateAsync`, which rewrites `envelope_json` and leaves the payload as stored; a quarantined row is the redrive cap's verdict.
+- **Retention.** None automatic: a dead letter is a message the system failed to handle, so `IDeadLetterAdmin.PurgeAsync` (for instance with `DeadLetteredBeforeUtc`) is the retention tool.
+- **One service per table.** A message type has one endpoint per service, so an id dies at one endpoint at most; two services sharing the table would overwrite each other's rows. The outbox and the scheduled store assume the same.
+- **Parked rows stay apart.** Parked `outbox_messages` rows (redriven by `IOutboxRedrive`) and parked `scheduled_messages` rows stay in their own tables; this table holds only consume-side dead letters.
+- **Admin refusal.** `AddDeadLetterAdmin()` on a broker host without a durable store refuses to start (`DeadLetterAdminRequirement`), because the admin would always list nothing. The in-memory transport is unchanged.
+
 ## Retry, backoff and redrive
 
 - **Transport failure** — a publish that throws bumps the row's `attempts`, records the error and sets `next_attempt_on_utc` = now + `min(RetryMaxDelay, RetryBaseDelay × 2^(attempts−1))` × a jitter in [0.5, 1) (defaults 5 s base, 15 min cap). The batch **stops** at that row: the rest keep their attempts and are claimed on the next pass, so a broker outage spends one attempt per backoff window rather than one per poll.

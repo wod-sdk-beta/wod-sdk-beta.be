@@ -27,6 +27,14 @@ internal static class BrokerTestSupport
         return await context.Set<ScheduledMessageEntity>().CountAsync();
     }
 
+    /// <summary>Counts the rows in <c>dead_letter_messages</c>.</summary>
+    /// <param name="fixture">The Postgres container.</param>
+    public static async Task<int> DeadLetterRowCountAsync(PostgresOutboxFixture fixture)
+    {
+        await using var context = fixture.NewContext();
+        return await context.Set<DeadLetterMessageEntity>().CountAsync();
+    }
+
     /// <summary>Polls until the condition holds or the timeout passes.</summary>
     /// <param name="condition">The condition.</param>
     /// <param name="timeout">How long to wait.</param>

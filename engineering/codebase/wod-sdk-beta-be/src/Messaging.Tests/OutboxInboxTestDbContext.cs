@@ -3,7 +3,7 @@ using WoD.Sdk.Beta.Be.Messaging.Reliability.Ef;
 
 namespace WoD.Sdk.Beta.Be.Messaging.Tests;
 
-/// <summary>Minimal context mapping the outbox, inbox and scheduled-message entities, as a consumer's host context does.</summary>
+/// <summary>Minimal context mapping the outbox, inbox, scheduled-message and dead-letter entities, as a consumer's host context does.</summary>
 public sealed class OutboxInboxTestDbContext(DbContextOptions<OutboxInboxTestDbContext> options) : DbContext(options)
 {
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -12,5 +12,6 @@ public sealed class OutboxInboxTestDbContext(DbContextOptions<OutboxInboxTestDbC
         modelBuilder.ApplyOutboxModel();
         modelBuilder.ApplyInboxModel();
         modelBuilder.ApplyScheduledMessageModel();
+        modelBuilder.ApplyDeadLetterModel();
     }
 }

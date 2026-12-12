@@ -1,6 +1,6 @@
 # be sdk — Backlog
 
-*Last updated: 2026-12-12*
+*Last updated: 2026-12-13*
 
 Every unbuilt item, grouped; top of each group = next. Shipped capabilities live in
 [`package-registry.md`](../architecture/package-registry.md) and git; deep-dives in [`research/`](../research/research.md).
@@ -49,7 +49,7 @@ The SDK versions as NuGet `10.y.z-beta`, so a feature reads `shipped` once the p
 | Caching with commit-aware invalidation | shipped | — |
 | Coalescing memo whose forced refresh joins a read in flight | implemented | [memo.md](../codebase/wod-sdk-beta-be/src/Caching/Memo/memo.md) |
 | Resilient, destination-safe outbound HTTP | shipped | [safety.spec.md](../codebase/wod-sdk-beta-be/src/Http/Safety/safety.spec.md) |
-| Event bus with outbox, inbox, sagas and dead-letter admin | shipped | [Messaging.spec.md](../codebase/wod-sdk-beta-be/src/Messaging/Messaging.spec.md) |
+| Event bus with outbox, inbox, sagas and dead-letter admin; durable scheduling and dead letters on every broker (B3c) | shipped | [Messaging.spec.md](../codebase/wod-sdk-beta-be/src/Messaging/Messaging.spec.md) |
 | Webhooks: outbound, inbound and durable subscriptions | shipped | [Webhooks.spec.md](../codebase/wod-sdk-beta-be/src/Messaging/Webhooks/Webhooks.spec.md) |
 | Background jobs and batch pipelines | shipped | — |
 | Email templates, SMS, WhatsApp and push | shipped | — |
@@ -143,6 +143,9 @@ Migrations spec (`wod-ws/ideas/migrations-analysis-2026-10/migrations-spec.md` �
 
 | Item | Type | Notes |
 |---|---|---|
+| Native DLQ drain into the dead-letter store | feature | Moves what a broker's own dead-letter queue holds (failed store writes, unparseable messages, Redis Streams and Service Bus delivery limits) into `dead_letter_messages`; next |
+| Parked outbox and scheduled rows: list and purge API | feature | Parked `outbox_messages` and `scheduled_messages` rows are re-armed with SQL today; next |
+| RabbitMQ native delay infrastructure (TTL levels) | feature | Delays ride the EF scheduled store; a tree of TTL and dead-letter wait queues would hold them in the broker; next |
 | AWS SQS and SNS transport | feature | Redrive DLQ, FIFO groups, visibility-timeout settlement — [maturity](../research/messaging/events-maturity-backlog.md) §3.1 |
 | RabbitMQ unroutable-publish detection | feature | Opt-in `mandatory` returns, or an alternate exchange; weigh the exchange first |
 | Persistent saga repositories: EF Core and Redis | feature | Only the in-memory repository ships — [maturity](../research/messaging/events-maturity-backlog.md) §3.7 |

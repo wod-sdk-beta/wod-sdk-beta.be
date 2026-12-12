@@ -5,6 +5,7 @@ namespace WoD.Sdk.Beta.Be.Messaging.Reliability;
 ///   - the floor — park a message, put it back
 ///   - browse-by-criteria, by-id lookup, purge and quarantine need <see cref="IDeadLetterQueryRepository"/>
 ///   - <see cref="IDeadLetterAdmin"/> falls back to this interface where a store offers no query repository
+///   - a store that survives a restart implements <see cref="IDurableDeadLetterRepository"/>, and the consume pipeline then writes every dead letter to it before it acknowledges the broker
 /// </remarks>
 public interface IDeadLetterRepository
 {
@@ -25,6 +26,8 @@ public interface IDeadLetterRepository
     ///   - replay the record as currently stored, never a copy cached at dead-letter time
     ///   - <see cref="IDeadLetterAdmin"/> stamps the redrive marker on the stored record before calling this
     ///   - the counter reaches the wire through the store's own replay, not a second publish path
+    ///   - a durable store sends first and then deletes, so a crash in between repeats the send under the same message id, which the inbox dedupes (at least once)
+    ///   - the replay goes to the endpoint that gave the message up (<see cref="DeadLetterRecord.Endpoint"/>), where the store knows it
     /// </remarks>
     ValueTask ReplayAsync(string messageId, CancellationToken cancellationToken);
 }

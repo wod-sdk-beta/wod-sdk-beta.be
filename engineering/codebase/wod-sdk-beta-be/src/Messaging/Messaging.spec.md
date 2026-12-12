@@ -104,6 +104,9 @@ Watch-only counterpart to `IConsumeFilter`. A filter sits *in* the chain and may
 |---|---|
 | `BackoffKind` · `RetryConfig(MaxAttempts=5, Backoff=ExponentialJitter, BaseDelay?, MaxDelay?)` · `IRetryPolicy` · `RetryPolicy` | Retry schedule. `NextDelay` returns `null` → dead-letter. |
 | `IDeadLetterRepository` | `DeadLetterAsync(DeadLetterRecord, ct)` · `ReadAsync(source, ct) → IAsyncEnumerable<DeadLetterRecord>` · `ReplayAsync(messageId, ct)` (redrive). Build the record with `DeadLetterRecord.From(env, ex, nowUtc)`. |
+| `IDurableDeadLetterRepository` | Marker over `IDeadLetterQueryRepository`: a store that survives a restart. The consume pipeline writes every dead letter to it **before** acknowledging the broker, on every transport; the broker's own DLQ keeps only what the store could not take (a failed write, an unparseable message, Redis Streams' delivery-limit exhaustion, Service Bus `MaxDeliveryCount`). A store without the marker keeps the transport's own settlement. |
+| `DeadLetterRecord.Endpoint` | The consume endpoint that gave the message up; a redrive is addressed to it alone (`wod-target-endpoint`). Null on the in-memory transport. |
+| `IDeadLetterAdmin` · `AddDeadLetterAdmin()` | Browse, peek, redrive, quarantine, release, purge over the registered store. On a broker host without a durable store it refuses to start. |
 | `IInboxProcessor.ProcessOnceAsync(messageId, handler)` | Dedupe seam for at-least-once delivery: the EF implementation commits the marker and handler effect in the **same transaction**. `false` ⇒ duplicate (skip). |
 | `IEventScheduler.ScheduleAsync(envelope, notBeforeUtc)` | Delayed delivery. |
 | `IOutbox` / `OutboxRecord` / `IOutboxDispatcher` | Transactional-outbox ports. Rows carry `content_type`, so the outbox rides the serializer seam. |
@@ -144,6 +147,7 @@ A registered `IDelayedDeliveryService` is the capability: the in-memory transpor
 | `ScheduledMessageEntity` · `ApplyScheduledMessageModel()` | Maps `scheduled_messages`: one stored envelope (columns for the id, destination, type tokens and times; `envelope_json` for the rest; `payload` for the wire bytes), due at `due_at`. |
 | `ScheduledDeliveryOptions` · `AddEfScheduledDelivery<TContext>()` | Replaces the transport's `IDelayedDeliveryService` with the store and polls the relay (`PollInterval` 1 s); a second call for the same context changes nothing. |
 | `IScheduledMessageRelay` | `RelayDueAsync` sends every due row to `ISendTransport` and deletes it; a send fault backs the row off, parked at `MaxRelayAttempts` once older than `MinAgeBeforePark` (24 h from `due_at`). |
+| `AddEfDeadLetterStore<TContext>()` · `ApplyDeadLetterModel()` · `DeadLetterMessageEntity` | The durable dead-letter store over `dead_letter_messages`: store-first settlement, browse, redrive to the failing endpoint, quarantine, purge; at-least-once replay, no automatic retention. DDL and rules in `Reliability/Ef/Ef.md`. |
 
 Migration SQL + wire-up: [`Reliability/Ef/Ef.md`](./Reliability/Ef/Ef.md).
 

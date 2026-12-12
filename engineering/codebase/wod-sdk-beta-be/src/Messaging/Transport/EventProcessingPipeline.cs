@@ -17,6 +17,7 @@ namespace WoD.Sdk.Beta.Be.Messaging.Transport;
 /// attempt; unlike a filter, neither can short-circuit the chain or change settlement.
 /// Under <see cref="DelayedRetryOptions"/> a retryable failure is settled and re-published for a later delivery instead
 /// of waiting inside the resilience pipeline, so the backoff no longer holds the consumer slot.
+/// With an <see cref="IDurableDeadLetterRepository"/> registered, a dead letter is written to it before the broker is acknowledged.
 /// </summary>
 internal sealed partial class EventProcessingPipeline(
     IServiceScopeFactory scopeFactory,
@@ -29,8 +30,13 @@ internal sealed partial class EventProcessingPipeline(
     IMessagingMetricsService metrics,
     ILogger<EventProcessingPipeline> logger,
     DelayedRetryService? delayedRetry = null,
-    ReceiveEndpointResolver? endpoints = null)
+    ReceiveEndpointResolver? endpoints = null,
+    IDeadLetterRepository? deadLetters = null,
+    TimeProvider? timeProvider = null)
 {
+    // Only a store that survives a restart takes the store-first path; any other leaves settlement to the transport.
+    private readonly IDurableDeadLetterRepository? _durable = deadLetters as IDurableDeadLetterRepository;
+
     // Materialized once: the hot path only pays a length check when nothing is observing.
     private readonly IReceiveObservingInterceptor[] _receiveObservers = [.. receiveObservers];
     private readonly IConsumeObservingInterceptor[] _consumeObservers = [.. consumeObservers];
@@ -95,13 +101,41 @@ internal sealed partial class EventProcessingPipeline(
             LogProcessingFailed(ex, envelope.MessageId);
             metrics.RecordConsumed(envelope.Destination, envelope.BodyType, ConsumeOutcome.Faulted);
             metrics.RecordDeadLettered(envelope.Destination, envelope.BodyType, ex);
-            await context.DeadLetterAsync(ex.Message, ex, cancellationToken);
+            await SettleDeadLetterAsync(context, ex, cancellationToken);
             await _receiveObservers.NotifyReceiveFaultAsync(context.Envelope, ex, logger, cancellationToken); // after settlement — the message is already at rest
         }
         finally
         {
             metrics.RecordConsumeDuration(envelope.Destination, envelope.BodyType, Stopwatch.GetElapsedTime(startedAt));
         }
+    }
+
+    // With a durable store the dead letter is written there first and the broker acknowledged afterwards; the transport's own dead-letter queue is the fallback.
+    private async ValueTask SettleDeadLetterAsync(ReceiveContext context, Exception fault, CancellationToken cancellationToken)
+    {
+        if (_durable is null)
+        {
+            await context.DeadLetterAsync(fault.Message, fault, cancellationToken);
+            return;
+        }
+
+        var envelope = context.Envelope;
+        var endpoint = endpoints?.Resolve(envelope);
+        var record = DeadLetterRecord.From(envelope, fault, (timeProvider ?? TimeProvider.System).GetUtcNow())
+            with { Destination = endpoint ?? envelope.Destination, Endpoint = endpoint };
+        try
+        {
+            await _durable.DeadLetterAsync(record, cancellationToken);
+        }
+        catch (Exception storeFault) when (storeFault is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            LogDeadLetterStoreFailed(storeFault, envelope.MessageId);
+            await context.DeadLetterAsync(fault.Message, fault, cancellationToken);
+            return;
+        }
+
+        // A failing acknowledge propagates: the broker redelivers, the handler fails again and the row is written over.
+        await context.AcknowledgeAsync(cancellationToken);
     }
 
     // Build the ordered filter chain once: filters wrap the core (first-registered = outermost), core is innermost.
@@ -215,6 +249,9 @@ internal sealed partial class EventProcessingPipeline(
 
     [LoggerMessage(EventId = 6054, Level = LogLevel.Debug, Message = "Skipped message {MessageId}: it is addressed to endpoint {Endpoint}, which this process does not consume")]
     private partial void LogNotAddressedHere(string messageId, string endpoint);
+
+    [LoggerMessage(EventId = 6086, Level = LogLevel.Error, Message = "Storing the dead letter {MessageId} failed; it goes to the transport's dead-letter queue instead")]
+    private partial void LogDeadLetterStoreFailed(Exception exception, string messageId);
 
     [LoggerMessage(EventId = 6013, Level = LogLevel.Error, Message = "Processing exhausted for message {MessageId}; dead-lettering")]
     private partial void LogProcessingFailed(Exception exception, string messageId);

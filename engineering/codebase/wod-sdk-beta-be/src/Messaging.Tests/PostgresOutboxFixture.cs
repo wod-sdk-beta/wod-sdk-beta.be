@@ -3,7 +3,7 @@ using Testcontainers.PostgreSql;
 
 namespace WoD.Sdk.Beta.Be.Messaging.Tests;
 
-/// <summary>One Postgres container holding the outbox, inbox and scheduled-message tables, shared by the tests of a class; each test starts from empty tables.</summary>
+/// <summary>One Postgres container holding the outbox, inbox, scheduled-message and dead-letter tables, shared by the tests of a class; each test starts from empty tables.</summary>
 public sealed class PostgresOutboxFixture : IAsyncLifetime
 {
     private readonly PostgreSqlContainer _container = new PostgreSqlBuilder().WithImage("postgres:18-alpine").Build();
@@ -56,13 +56,32 @@ public sealed class PostgresOutboxFixture : IAsyncLifetime
                 CONSTRAINT pk_scheduled_messages PRIMARY KEY (id)
             );
             CREATE INDEX IF NOT EXISTS ix_scheduled_messages_next_attempt_at ON scheduled_messages (next_attempt_at) WHERE parked_at IS NULL;
+            CREATE TABLE IF NOT EXISTS dead_letter_messages (
+                message_id       varchar(200) NOT NULL,
+                source           varchar(400) NOT NULL,
+                endpoint         varchar(400) NULL,
+                reason           text         NOT NULL,
+                exception_type   varchar(500) NULL,
+                type             varchar(500) NOT NULL,
+                wire_type        varchar(500) NULL,
+                content_type     varchar(100) NOT NULL,
+                payload          bytea        NOT NULL,
+                envelope_json    text         NOT NULL,
+                dead_lettered_at timestamptz  NOT NULL,
+                redrive_count    int          NOT NULL,
+                last_redriven_at timestamptz  NULL,
+                state            varchar(20)  NOT NULL,
+                CONSTRAINT pk_dead_letter_messages PRIMARY KEY (message_id)
+            );
+            CREATE INDEX IF NOT EXISTS ix_dead_letter_messages_source ON dead_letter_messages (source, dead_lettered_at);
+            CREATE INDEX IF NOT EXISTS ix_dead_letter_messages_dead_lettered_at ON dead_letter_messages (dead_lettered_at);
             """);
     }
 
     public Task DisposeAsync() => _container.DisposeAsync().AsTask();
 
     /// <summary>Empties every table.</summary>
-    public Task ResetAsync() => ExecuteAsync("TRUNCATE outbox_messages, inbox_messages, scheduled_messages;");
+    public Task ResetAsync() => ExecuteAsync("TRUNCATE outbox_messages, inbox_messages, scheduled_messages, dead_letter_messages;");
 
     /// <summary>Runs a statement on a raw command (not ExecuteSqlRaw, which string.Formats the text and would choke on the braces in a default).</summary>
     /// <param name="sql">The statement.</param>

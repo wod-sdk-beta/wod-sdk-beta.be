@@ -107,7 +107,37 @@ public sealed class BrokerScheduledDeliveryTests(PostgresOutboxFixture fixture) 
 
         probe.Runs.Should().HaveCount(3);
         probe.Runs.Select(run => run.DeliveryCount).Should().Equal(1, 2, 3);
-        (await DeadLetterCountAsync()).Should().Be(1); // the native DLQ: the store holds no dead letters yet
+        (await DeadLetterCountAsync()).Should().Be(1); // the native DLQ: this host registers no dead-letter store
+    }
+
+    [Fact]
+    public async Task Delayed_retry_on_rabbitmq_dead_letters_into_the_store_after_max_attempts()
+    {
+        var probe = new BrokerProbe(int.MaxValue);
+        await StartHostAsync(
+            "svc-a",
+            probe,
+            afterBus: services =>
+            {
+                services.AddDelayedEventRetry(o => o.Retry = Budget(3));
+                services.AddEfDeadLetterStore<OutboxInboxTestDbContext>();
+            });
+        await WaitForConsumerAsync("svc-a");
+        var id = "poison-" + Guid.NewGuid().ToString("N");
+
+        await _hosts[0].Services.GetRequiredService<IEventBus>().PublishAsync(new BrokerProbeEvent { Value = "poison" }, new PublishOptions { MessageId = id });
+
+        (await BrokerTestSupport.WaitUntilAsync(async () => await BrokerTestSupport.DeadLetterRowCountAsync(fixture) == 1, Timeout)).Should().BeTrue("the third failure spends the budget and dead-letters into the store");
+        (await BrokerTestSupport.WaitUntilAsync(async () => await BrokerTestSupport.ScheduledCountAsync(fixture) == 0, Timeout)).Should().BeTrue();
+        await Task.Delay(TimeSpan.FromSeconds(1.5)); // a fourth attempt would have arrived by now
+
+        probe.Runs.Should().HaveCount(3);
+        probe.Runs.Select(run => run.DeliveryCount).Should().Equal(1, 2, 3);
+        await using var context = fixture.NewContext();
+        var row = await context.Set<DeadLetterMessageEntity>().SingleAsync();
+        row.MessageId.Should().Be(id);
+        row.Endpoint.Should().Be("svc-a");
+        (await DeadLetterCountAsync()).Should().Be(0); // the native DLQ stays empty: the store took it
     }
 
     [Fact]
