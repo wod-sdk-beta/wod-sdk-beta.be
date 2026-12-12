@@ -6,8 +6,8 @@ namespace WoD.Sdk.Beta.Be.Data.Migrations.Bespoke;
 /// <remarks>
 ///   - a failure carrying <see cref="MigrationConstants.BusyMetadataKey"/> means a lock was not acquired within its bound (exit <c>3</c>)
 ///   - any other failure is a refusal (exit <c>1</c>); a thrown <see cref="System.Data.Common.DbException"/> is a failed script or connection (exit <c>2</c>)
-///   - the operator verbs (<c>RollbackToAsync</c>, <c>ForgetAboveAsync</c>, <c>RepairChecksumsAsync</c>, <c>BaselineToAsync</c>, <c>ClaimSchemaAsync</c>,
-///     <c>UnlockAsync</c>) carry no <see cref="MigrationOptions.AllowRollback"/> gate: the caller confirms the target, and each records an event row
+///   - the operator verbs (<c>RollbackAsync</c>, <c>RollbackToAsync</c>, <c>ForgetAboveAsync</c>, <c>RepairChecksumsAsync</c>, <c>BaselineToAsync</c>, <c>ClaimSchemaAsync</c>,
+///     <c>UnlockAsync</c>) carry no <see cref="MigrationOptions.AllowRollback"/> gate, each one the same: the caller confirms the target (the command layer's <c>--confirm</c>), and each records an event row
 /// </remarks>
 public interface IMigrationRunnerService
 {
@@ -46,15 +46,15 @@ public interface IMigrationRunnerService
     Task<Result<MigrationPlan>> PlanAsync(CancellationToken ct = default);
 
     /// <summary>Computes the current state: applied, pending, drifted, and orphaned migrations.</summary>
-    /// <remarks>Creates the history table when missing; <see cref="CheckLevelAsync"/> is the read-only check.</remarks>
+    /// <remarks>Reads only: a fresh database stays untouched and no lock is taken, so a missing history reads as nothing applied.</remarks>
     /// <param name="ct">Token to cancel the operation.</param>
     Task<Result<MigrationStatus>> GetStatusAsync(CancellationToken ct = default);
 
-    /// <summary>Rolls back the most recent migration, or every migration above the given ordinal (gated by <see cref="MigrationOptions.AllowRollback"/>).</summary>
+    /// <summary>Rolls back the most recent migration, or every migration above the given ordinal, like <see cref="RollbackToAsync"/>.</summary>
+    /// <remarks>A no-transaction migration rolls back bare, statement by statement; its Rollback script must be idempotent.</remarks>
     /// <param name="targetOrdinal">The ordinal to roll back to, or null to roll back only the latest.</param>
     /// <param name="ct">Token to cancel the operation.</param>
     /// <returns>The labels rolled back, or a <c>NotFound</c> failure when an applied ordinal has no source migration.</returns>
-    /// <exception cref="InvalidOperationException">Rollback is disabled — configuration, so it throws rather than returning a failure.</exception>
     Task<Result<IReadOnlyList<string>>> RollbackAsync(int? targetOrdinal = null, CancellationToken ct = default);
 
     /// <summary>Runs <c>Rollback.sql</c> for every applied migration above <paramref name="targetOrdinal"/>, newest first, and records one event — the confirmed <c>rollback --to N</c> verb.</summary>
@@ -71,17 +71,12 @@ public interface IMigrationRunnerService
     /// <returns>The rows forgotten, or a <c>Conflict</c> failure naming the contract or kind-less rows when <paramref name="force"/> is off.</returns>
     Task<Result<MigrationOperationReport>> ForgetAboveAsync(int aboveOrdinal, bool force = false, CancellationToken ct = default);
 
-    /// <summary>Re-records the stored checksums of drifted migrations to match the source under the advisory lock (gated by <see cref="MigrationOptions.AllowRollback"/>).</summary>
-    /// <param name="ct">Token to cancel the operation.</param>
-    /// <exception cref="InvalidOperationException">Repair is disabled (<see cref="MigrationOptions.AllowRollback"/> is false) — configuration, so it throws.</exception>
-    Task<Result<IReadOnlyList<string>>> RepairAsync(CancellationToken ct = default);
-
     /// <summary>Re-records drifted checksums and records one event — the confirmed <c>repair</c> verb.</summary>
     /// <param name="ct">Token to cancel the operation.</param>
     /// <returns>The migrations repaired, empty when nothing drifted.</returns>
     Task<Result<MigrationOperationReport>> RepairChecksumsAsync(CancellationToken ct = default);
 
-    /// <summary>Records source migrations as applied without running them, so an existing database whose schema already matches adopts the set.</summary>
+    /// <summary>Records source migrations as applied without running them, so an existing database whose schema already matches adopts the set — the confirmed <c>baseline --to N</c> verb.</summary>
     /// <remarks>
     ///   - runs no script: each row is stamped <see cref="MigrationConstants.BaselineAppliedBy"/> with zero duration
     ///   - a rerun through the same ordinal finds every row recorded and changes nothing
@@ -90,12 +85,7 @@ public interface IMigrationRunnerService
     /// </remarks>
     /// <param name="throughOrdinal">The last source ordinal to mark as applied, or null for every source migration.</param>
     /// <param name="ct">Token to cancel the operation.</param>
-    /// <returns>The labels marked as applied, or a <c>Validation</c> failure when the ordinal is not in the source, or a <c>Conflict</c> failure when the set records other history or another owner holds the schema.</returns>
-    Task<Result<IReadOnlyList<string>>> BaselineAsync(int? throughOrdinal = null, CancellationToken ct = default);
-
-    /// <summary>Records source migrations as applied like <see cref="BaselineAsync"/>, reporting each with its kind — the confirmed <c>baseline --to N</c> verb.</summary>
-    /// <param name="throughOrdinal">The last source ordinal to mark as applied, or null for every source migration.</param>
-    /// <param name="ct">Token to cancel the operation.</param>
+    /// <returns>The migrations marked as applied with their kinds, or a <c>Validation</c> failure when the ordinal is not in the source, or a <c>Conflict</c> failure when the set records other history or another owner holds the schema.</returns>
     Task<Result<MigrationOperationReport>> BaselineToAsync(int? throughOrdinal = null, CancellationToken ct = default);
 
     /// <summary>Records the set's schema marker under <paramref name="owner"/> and <paramref name="instance"/>, replacing any marker, and records one event — the confirmed <c>claim</c> verb.</summary>
@@ -134,7 +124,7 @@ public interface IMigrationRunnerService
     /// <summary>Compares the database's applied level with the source without writing anything — the production startup check.</summary>
     /// <remarks>
     ///   - never creates the schema, the history table or an owner marker, and takes no lock
-    ///   - the default body derives the report from <see cref="GetStatusAsync"/>, which may create the history table
+    ///   - the default body derives the report from <see cref="GetStatusAsync"/>, which is read-only as well
     /// </remarks>
     /// <param name="ct">Token to cancel the operation.</param>
     /// <returns>The level report, or a <c>Validation</c> failure on a malformed source.</returns>

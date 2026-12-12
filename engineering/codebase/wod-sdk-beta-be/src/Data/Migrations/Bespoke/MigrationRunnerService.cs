@@ -50,6 +50,7 @@ public sealed partial class MigrationRunnerService(
     ///   - <see cref="MigrationTransactionScope.Batch"/> commits consecutive transactional migrations together; a failure rolls back the batch
     ///   - a no-transaction script commits the batch before it, runs bare, then a new batch starts
     ///   - every script runs under <c>lock_timeout</c>; a batch whose table lock times out runs again, at most <see cref="MigrationOptions.LockAttempts"/> times
+    ///   - before and after a failed no-transaction script, the invalid indexes it names (or any new one on a table it names) are dropped, so a retry never skips one with <c>IF NOT EXISTS</c>; a script that ends with one still invalid is not recorded
     ///   - a crash between a no-transaction script and its history row leaves it applied but unrecorded; the next run re-executes it, so it must be idempotent
     /// </remarks>
     public async Task<Result<MigrationOperationReport>> ApplyAsync(string appliedBy, CancellationToken ct = default)
@@ -232,9 +233,26 @@ public sealed partial class MigrationRunnerService(
         await dialect.SetLockTimeoutAsync(conn, null, migration.LockTimeout ?? options.LockTimeout, ct);
         try
         {
-            // Execute each statement separately so concurrent-index recovery remains outside a transaction.
-            foreach (var statement in statementParser.Parse(migration.ApplySql))
-                await conn.ExecuteAsync(new CommandDefinition(statement, cancellationToken: ct));
+            // A failed concurrent build leaves an invalid index that IF NOT EXISTS would skip, so clear the script's own first.
+            var invalidBefore = await dialect.FindInvalidIndexesAsync(conn, ct);
+            await DropInvalidIndexesAsync(conn, MigrationInvalidIndexes.Named(invalidBefore, migration.ApplySql), ct);
+
+            try
+            {
+                await RunBareStatementsAsync(conn, migration.ApplySql, ct);
+            }
+            catch
+            {
+                await DropLeftoverIndexesQuietlyAsync(conn, invalidBefore, migration.ApplySql);
+                throw;
+            }
+
+            // Never record a migration whose own index is still unusable.
+            if (MigrationInvalidIndexes.Named(await dialect.FindInvalidIndexesAsync(conn, ct), migration.ApplySql) is { Count: > 0 } remaining)
+            {
+                throw new InvalidOperationException(
+                    $"Migration {migration.Label} left invalid indexes ({string.Join(", ", remaining.Select(index => $"{index.Schema}.{index.Name}"))}); not recorded. Drop them and run again.");
+            }
         }
         finally
         {
@@ -244,6 +262,46 @@ public sealed partial class MigrationRunnerService(
         stopwatch.Stop();
         await history.RecordAsync(conn, null, BuildEntry(migration, appliedBy, stopwatch.ElapsedMilliseconds), ct);
         LogApplied(migration.Label, stopwatch.ElapsedMilliseconds);
+    }
+
+    /// <summary>Runs a script statement by statement outside a transaction, so a concurrent index build or <c>ALTER TYPE</c> is allowed.</summary>
+    /// <param name="conn">The open connection holding the advisory lock.</param>
+    /// <param name="script">The script to split and run.</param>
+    /// <param name="ct">Token to cancel the operation.</param>
+    private async Task RunBareStatementsAsync(DbConnection conn, string script, CancellationToken ct)
+    {
+        foreach (var statement in statementParser.Parse(script))
+            await conn.ExecuteAsync(new CommandDefinition(statement, cancellationToken: ct));
+    }
+
+    /// <summary>Drops invalid indexes; a lock timeout propagates, so the unit retries like any other lock wait.</summary>
+    /// <param name="conn">The open connection holding the advisory lock.</param>
+    /// <param name="indexes">The indexes to drop.</param>
+    /// <param name="ct">Token to cancel the operation.</param>
+    private async Task DropInvalidIndexesAsync(DbConnection conn, IReadOnlyList<MigrationInvalidIndex> indexes, CancellationToken ct)
+    {
+        foreach (var index in indexes)
+        {
+            await dialect.DropInvalidIndexAsync(conn, index, ct);
+            LogInvalidIndexDropped(index.Schema, index.Name);
+        }
+    }
+
+    /// <summary>Drops what a failed bare script left behind without masking its failure; the next attempt drops again what this could not.</summary>
+    /// <param name="conn">The open connection holding the advisory lock.</param>
+    /// <param name="before">The invalid indexes that existed before the attempt.</param>
+    /// <param name="script">The script that failed.</param>
+    private async Task DropLeftoverIndexesQuietlyAsync(DbConnection conn, IReadOnlyList<MigrationInvalidIndex> before, string script)
+    {
+        try
+        {
+            var now = await dialect.FindInvalidIndexesAsync(conn, CancellationToken.None);
+            await DropInvalidIndexesAsync(conn, MigrationInvalidIndexes.LeftBy(now, before, script), CancellationToken.None);
+        }
+        catch (DbException cleanupFailure)
+        {
+            LogRollbackFailed(cleanupFailure);
+        }
     }
 
     /// <summary>Runs a unit of work, running it again after a lock timeout, at most <see cref="MigrationOptions.LockAttempts"/> times.</summary>
@@ -478,6 +536,7 @@ public sealed partial class MigrationRunnerService(
     }
 
     /// <inheritdoc />
+    /// <remarks>Reads the history and the owner marker only; a fresh database stays untouched and no lock is taken.</remarks>
     public async Task<Result<MigrationStatus>> GetStatusAsync(CancellationToken ct = default)
     {
         if (Scan().IsFailure(out var malformed, out var source))
@@ -486,10 +545,9 @@ public sealed partial class MigrationRunnerService(
         var byOrdinal = source.ToDictionary(m => m.Ordinal);
 
         await using var conn = await connections.CreateOpenAsync(ct);
-        if (options.SchemaOwner is not null)
-            await dialect.EnsureSchemaAsync(conn, null, options.SchemaName, ct);
-        await history.EnsureTableAsync(conn, null, ct);
-        var applied = await ReadAppliedAsync(conn, null, source, backfill: false, ct);
+        var applied = await history.ExistsAsync(conn, null, ct)
+            ? await ReadAppliedAsync(conn, null, source, backfill: false, ct)
+            : [];
         var schemaOwner = await _owners.ReadAsync(conn, null, ct);
 
         // Diff source against applied to classify drift, orphans, and pending.
@@ -532,14 +590,8 @@ public sealed partial class MigrationRunnerService(
     }
 
     /// <inheritdoc />
-    public async Task<Result<IReadOnlyList<string>>> RollbackAsync(int? targetOrdinal = null, CancellationToken ct = default)
-    {
-        if (!options.AllowRollback)
-            throw new InvalidOperationException(
-                "Rollback is disabled (MigrationOptions.AllowRollback = false). Enable it to permit this guarded recovery op (allowed in any environment, prod included).");
-
-        return (await RollBackAboveAsync(targetOrdinal, ct)).Map<IReadOnlyList<string>>(report => report.Labels.Select(label => label.Label).ToList());
-    }
+    public async Task<Result<IReadOnlyList<string>>> RollbackAsync(int? targetOrdinal = null, CancellationToken ct = default) =>
+        (await RollBackAboveAsync(targetOrdinal, ct)).Map<IReadOnlyList<string>>(report => report.Labels.Select(label => label.Label).ToList());
 
     /// <inheritdoc />
     public Task<Result<MigrationOperationReport>> RollbackToAsync(int targetOrdinal, CancellationToken ct = default)
@@ -630,12 +682,18 @@ public sealed partial class MigrationRunnerService(
         }
     }
 
-    /// <summary>Runs one migration's Rollback script and deletes its row in one transaction under its lock timeout.</summary>
+    /// <summary>Runs one migration's Rollback script and deletes its row under its lock timeout: in one transaction, or bare for a no-transaction migration.</summary>
     /// <param name="conn">The open connection holding the advisory lock.</param>
     /// <param name="migration">The migration to roll back.</param>
     /// <param name="ct">Token to cancel the operation.</param>
     private async Task RollBackOneAsync(DbConnection conn, MigrationDescriptor migration, CancellationToken ct)
     {
+        if (migration.NoTransaction)
+        {
+            await RollBackBareAsync(conn, migration, ct);
+            return;
+        }
+
         await using var tx = await conn.BeginTransactionAsync(ct);
         try
         {
@@ -649,6 +707,26 @@ public sealed partial class MigrationRunnerService(
             await RollBackTransactionAsync(tx);
             throw;
         }
+    }
+
+    /// <summary>Runs a no-transaction migration's Rollback script statement by statement, then deletes its row in a separate statement.</summary>
+    /// <remarks>A crash between the two leaves the script rolled back and the row recorded, so a bare Rollback script must be idempotent too.</remarks>
+    /// <param name="conn">The open connection holding the advisory lock.</param>
+    /// <param name="migration">The no-transaction migration to roll back, e.g. one that built <c>CREATE INDEX CONCURRENTLY</c>.</param>
+    /// <param name="ct">Token to cancel the operation.</param>
+    private async Task RollBackBareAsync(DbConnection conn, MigrationDescriptor migration, CancellationToken ct)
+    {
+        await dialect.SetLockTimeoutAsync(conn, null, migration.LockTimeout ?? options.LockTimeout, ct);
+        try
+        {
+            await RunBareStatementsAsync(conn, migration.RollbackSql, ct);
+        }
+        finally
+        {
+            await ResetLockTimeoutAsync(conn);
+        }
+
+        await history.RemoveAsync(conn, null, migration.Ordinal, ct);
     }
 
     /// <inheritdoc />
@@ -722,16 +800,6 @@ public sealed partial class MigrationRunnerService(
     }
 
     /// <inheritdoc />
-    public async Task<Result<IReadOnlyList<string>>> RepairAsync(CancellationToken ct = default)
-    {
-        if (!options.AllowRollback)
-            throw new InvalidOperationException(
-                "Repair is disabled (MigrationOptions.AllowRollback = false) — it rewrites recorded checksums; enable it to permit this guarded recovery op.");
-
-        return (await RepairChecksumsAsync(ct)).Map<IReadOnlyList<string>>(report => report.Labels.Select(label => label.Label).ToList());
-    }
-
-    /// <inheritdoc />
     public async Task<Result<MigrationOperationReport>> RepairChecksumsAsync(CancellationToken ct = default)
     {
         if (Scan().IsFailure(out var malformed, out var source))
@@ -791,10 +859,6 @@ public sealed partial class MigrationRunnerService(
             await ReleaseLockAsync(conn);
         }
     }
-
-    /// <inheritdoc />
-    public async Task<Result<IReadOnlyList<string>>> BaselineAsync(int? throughOrdinal = null, CancellationToken ct = default) =>
-        (await BaselineToAsync(throughOrdinal, ct)).Map<IReadOnlyList<string>>(report => report.Labels.Select(label => label.Label).ToList());
 
     /// <inheritdoc />
     public async Task<Result<MigrationOperationReport>> BaselineToAsync(int? throughOrdinal = null, CancellationToken ct = default)
@@ -1446,4 +1510,7 @@ public sealed partial class MigrationRunnerService(
 
     [LoggerMessage(EventId = 3025, Level = LogLevel.Information, Message = "Set {Set}: moved its history from former set name {Former}.")]
     private partial void LogSetRenamed(string set, string former);
+
+    [LoggerMessage(EventId = 3026, Level = LogLevel.Warning, Message = "Dropped the invalid index {Schema}.{Index} a failed concurrent build left behind.")]
+    private partial void LogInvalidIndexDropped(string schema, string index);
 }

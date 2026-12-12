@@ -250,6 +250,29 @@ public sealed class PostgresMigrationDialect : IMigrationDialect
         connection.ExecuteAsync(new CommandDefinition("RESET lock_timeout", cancellationToken: ct));
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<MigrationInvalidIndex>> FindInvalidIndexesAsync(DbConnection connection, CancellationToken ct = default)
+    {
+        var rows = await connection.QueryAsync<(string Schema, string Name, string Table)>(new CommandDefinition(
+            """
+            SELECT n.nspname::text, c.relname::text, t.relname::text
+            FROM pg_catalog.pg_index i
+            JOIN pg_catalog.pg_class c ON c.oid = i.indexrelid
+            JOIN pg_catalog.pg_class t ON t.oid = i.indrelid
+            JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+            WHERE NOT i.indisvalid AND n.nspname NOT IN ('pg_catalog', 'pg_toast', 'information_schema')
+            """, cancellationToken: ct));
+        return rows.Select(row => new MigrationInvalidIndex(row.Schema, row.Name, row.Table)).ToList();
+    }
+
+    /// <inheritdoc />
+    public Task DropInvalidIndexAsync(DbConnection connection, MigrationInvalidIndex index, CancellationToken ct = default) =>
+        connection.ExecuteAsync(new CommandDefinition(
+            $"DROP INDEX CONCURRENTLY IF EXISTS {Quote(index.Schema)}.{Quote(index.Name)}", cancellationToken: ct));
+
+    /// <summary>Quotes a catalog identifier, doubling any embedded quote.</summary>
+    private static string Quote(string identifier) => $"\"{identifier.Replace("\"", "\"\"", StringComparison.Ordinal)}\"";
+
+    /// <inheritdoc />
     public bool IsLockNotAvailable(DbException exception) =>
         exception is PostgresException { SqlState: LockNotAvailable };
 

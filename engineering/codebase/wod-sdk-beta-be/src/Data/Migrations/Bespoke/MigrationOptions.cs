@@ -19,8 +19,8 @@ public sealed record MigrationOptions
     /// </remarks>
     public string? Release { get; set; }
 
-    /// <summary>Gets or sets whether rollback and repair are permitted.</summary>
-    /// <remarks>Gates <see cref="IMigrationRunnerService.RollbackAsync"/> and <see cref="IMigrationRunnerService.RepairAsync"/> only; the confirmed verbs the command tree runs carry their own guard.</remarks>
+    /// <summary>Gets or sets whether the host's own rollback surface is enabled.</summary>
+    /// <remarks>The runner does not enforce it: every operator verb, <see cref="IMigrationRunnerService.RollbackAsync"/> included, runs on a typed confirmation, so a host that exposes rollback reads this flag itself.</remarks>
     public bool AllowRollback { get; set; }
 
     /// <summary>Gets or sets whether apply tolerates every orphaned history row (applied rows with no source migration), compatible or not.</summary>

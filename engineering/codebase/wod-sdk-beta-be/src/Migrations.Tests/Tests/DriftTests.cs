@@ -8,7 +8,7 @@ namespace WoD.Sdk.Beta.Be.Migrations.Tests.Tests;
 
 /// <summary>
 /// Drift: editing an already-applied Apply.sql changes its checksum, so the next apply fails closed
-/// (a <c>DataIntegrity</c> failure). Repair (needs <c>AllowRollback</c>) re-records and clears the drift.
+/// (a <c>DataIntegrity</c> failure). Repair re-records and clears the drift.
 /// </summary>
 public sealed class DriftTests : SqliteMigratorTestBase
 {
@@ -21,7 +21,7 @@ public sealed class DriftTests : SqliteMigratorTestBase
             applySql: "create table t1(id int primary key);",
             rollbackSql: "drop table t1;");
 
-        await using var migrator = CreateMigrator(o => o.AllowRollback = true);
+        await using var migrator = CreateMigrator();
         (await migrator.Runner.ApplyPendingAsync("test", CancellationToken.None)).ValueOrThrow();
 
         // Edit the applied migration's source on disk → its checksum no longer matches the recorded one.
@@ -38,26 +38,12 @@ public sealed class DriftTests : SqliteMigratorTestBase
         driftError.Metadata!["drifted"].Should().BeEquivalentTo(DriftedLabels);
 
         // Repair re-records the stored checksum to match the (edited) source.
-        (await migrator.Runner.RepairAsync(CancellationToken.None)).ValueOrThrow();
+        (await migrator.Runner.RepairChecksumsAsync(CancellationToken.None)).ValueOrThrow();
 
         // Drift is gone; nothing pending; apply is a clean no-op again.
         var after = (await migrator.Runner.GetStatusAsync(CancellationToken.None)).ValueOrThrow();
         after.Drifted.Should().BeEmpty();
         after.Pending.Should().BeEmpty();
         (await migrator.Runner.ApplyPendingAsync("test", CancellationToken.None)).ValueOrThrow().Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task Repair_ShouldThrow_WhenAllowRollbackDisabled()
-    {
-        Workspace.Write("001-baseline",
-            applySql: "create table t1(id int primary key);",
-            rollbackSql: "drop table t1;");
-
-        await using var migrator = CreateMigrator(); // AllowRollback defaults to false
-        (await migrator.Runner.ApplyPendingAsync("test", CancellationToken.None)).ValueOrThrow();
-
-        await Assert.ThrowsAsync<InvalidOperationException>(
-            () => migrator.Runner.RepairAsync(CancellationToken.None));
     }
 }

@@ -18,7 +18,7 @@ public sealed class BaselineTests : SqliteMigratorTestBase
         await using var migrator = CreateMigrator();
         await ExecuteAsync(migrator, "create table users(id integer primary key); create table orders(id integer primary key);");
 
-        var baselined = (await migrator.Runner.BaselineAsync()).ValueOrThrow();
+        var baselined = (await migrator.Runner.BaselineToAsync()).ValueOrThrow().Labels.Select(label => label.Label).ToList();
 
         baselined.Should().Equal("001-users", "002-orders");
         (await migrator.ReadHistoryAsync()).Should().AllSatisfy(row => row.AppliedBy.Should().Be(MigrationConstants.BaselineAppliedBy));
@@ -33,7 +33,7 @@ public sealed class BaselineTests : SqliteMigratorTestBase
         await using var migrator = CreateMigrator();
         await ExecuteAsync(migrator, "create table users(id integer primary key);");
 
-        (await migrator.Runner.BaselineAsync(1)).ValueOrThrow().Should().Equal("001-users");
+        (await migrator.Runner.BaselineToAsync(1)).ValueOrThrow().Labels.Select(label => label.Label).Should().Equal("001-users");
 
         (await migrator.Runner.ApplyPendingAsync("deploy")).ValueOrThrow().Should().Equal("002-orders");
         (await migrator.HasTableAsync("orders")).Should().BeTrue();
@@ -46,7 +46,7 @@ public sealed class BaselineTests : SqliteMigratorTestBase
         await using var migrator = CreateMigrator();
         (await migrator.Runner.ApplyPendingAsync("deploy")).ValueOrThrow();
 
-        (await migrator.Runner.BaselineAsync()).ValueOrThrow().Should().BeEmpty();
+        (await migrator.Runner.BaselineToAsync()).ValueOrThrow().Labels.Should().BeEmpty();
 
         (await migrator.ReadHistoryAsync()).Should().AllSatisfy(row => row.AppliedBy.Should().Be("deploy"));
     }
@@ -56,9 +56,9 @@ public sealed class BaselineTests : SqliteMigratorTestBase
     {
         WriteUsersAndOrders();
         await using var migrator = CreateMigrator();
-        (await migrator.Runner.BaselineAsync(1)).ValueOrThrow();
+        (await migrator.Runner.BaselineToAsync(1)).ValueOrThrow();
 
-        var result = await migrator.Runner.BaselineAsync();
+        var result = await migrator.Runner.BaselineToAsync();
 
         result.IsFailure(out var error, out _).Should().BeTrue();
         error!.Type.Should().Be(AppErrorType.Conflict);
@@ -71,7 +71,7 @@ public sealed class BaselineTests : SqliteMigratorTestBase
         WriteUsersAndOrders();
         await using var migrator = CreateMigrator();
 
-        var result = await migrator.Runner.BaselineAsync(7);
+        var result = await migrator.Runner.BaselineToAsync(7);
 
         result.IsFailure(out var error, out _).Should().BeTrue();
         error!.Type.Should().Be(AppErrorType.Validation);
@@ -85,7 +85,7 @@ public sealed class BaselineTests : SqliteMigratorTestBase
         WriteUsersAndOrders();
         await using var migrator = CreateOwned("identity-haven@prod");
 
-        (await migrator.Runner.BaselineAsync()).ValueOrThrow();
+        (await migrator.Runner.BaselineToAsync()).ValueOrThrow();
 
         var owner = (await migrator.Runner.GetStatusAsync()).ValueOrThrow().SchemaOwner!;
         owner.Instance.Should().Be("identity-haven@prod");
@@ -97,10 +97,10 @@ public sealed class BaselineTests : SqliteMigratorTestBase
     {
         WriteUsersAndOrders();
         await using (var haven = CreateOwned("identity-haven@prod"))
-            (await haven.Runner.BaselineAsync(1)).ValueOrThrow();
+            (await haven.Runner.BaselineToAsync(1)).ValueOrThrow();
 
         await using var other = CreateOwned("identity-forever-pin@prod");
-        var result = await other.Runner.BaselineAsync();
+        var result = await other.Runner.BaselineToAsync();
 
         result.IsFailure(out var error, out _).Should().BeTrue();
         error!.Type.Should().Be(AppErrorType.Conflict);

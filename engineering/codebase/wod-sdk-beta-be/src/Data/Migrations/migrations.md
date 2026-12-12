@@ -24,7 +24,7 @@ All three register a startup runner via a descriptive `Add*` extension (no `Wod`
 |---|---|---|---|
 | **Schema ownership** | C# code-first — `DbContext` model + EF-generated migrations own DDL | Hand-written embedded `.sql` scripts | Hand-written raw `Apply.sql`; EF (if present) is a **pure mapper** |
 | **Host-agnostic** | No — coupled to `DbContext` + `Database.MigrateAsync` (startup `IHostedService` only) | Partial — `DbUpBackgroundService` (startup only); engine is DbUp-internal | **Yes** — one `IMigrationRunnerService` reused by CLI · HTTP endpoint · hosted-service |
-| **Rollback** | EF down-migrations (rarely used) | None (roll-forward only) | `Rollback.sql` as a confirmed operator verb (`IMigrationEngine.RollbackAsync`); hosts stay gated by `MigrationOptions.AllowRollback`; prod rolls forward |
+| **Rollback** | EF down-migrations (rarely used) | None (roll-forward only) | `Rollback.sql` as a confirmed operator verb (`IMigrationEngine.RollbackAsync`); a host that exposes rollback reads `MigrationOptions.AllowRollback` itself (the runner does not enforce it); prod rolls forward |
 | **Multi-provider** | Any EF provider (PG/SQL Server/SQLite/…) | PG · SQL Server · MySQL via `DbUpProviderFactory` (SQLite needs custom factory) | Postgres + SQLite; Postgres owns a whole-loop advisory lock, SQLite requires one deployment applicant |
 | **Drift / checksum** | EF model-snapshot diff | Script journal (raw-byte hash) | Normalized SHA-256 over `Apply.sql` — no CRLF/whitespace false drift |
 | **Concurrency (multi-instance)** | EF internal | None | Postgres: bounded advisory lock in a reserved key class; SQLite: deployment-owned single applicant (`busy_timeout` is not a mutex) |

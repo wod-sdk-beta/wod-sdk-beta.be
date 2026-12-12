@@ -149,6 +149,18 @@ public interface IMigrationDialect
     /// <param name="ct">Token to cancel the operation.</param>
     Task ResetLockTimeoutAsync(DbConnection connection, CancellationToken ct = default) => Task.CompletedTask;
 
+    /// <summary>Lists the indexes a failed concurrent build left invalid; a provider without concurrent builds lists none.</summary>
+    /// <param name="connection">The open connection to query.</param>
+    /// <param name="ct">Token to cancel the operation.</param>
+    Task<IReadOnlyList<MigrationInvalidIndex>> FindInvalidIndexesAsync(DbConnection connection, CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<MigrationInvalidIndex>>([]);
+
+    /// <summary>Drops an invalid index outside a transaction without blocking writers; a no-op for a provider without concurrent builds.</summary>
+    /// <param name="connection">The open connection to run the DDL on.</param>
+    /// <param name="index">The index to drop.</param>
+    /// <param name="ct">Token to cancel the operation.</param>
+    Task DropInvalidIndexAsync(DbConnection connection, MigrationInvalidIndex index, CancellationToken ct = default) => Task.CompletedTask;
+
     /// <summary>Returns whether a failure means a lock was not granted in time, so the batch may retry.</summary>
     /// <param name="exception">The provider's exception.</param>
     bool IsLockNotAvailable(DbException exception) => false;
