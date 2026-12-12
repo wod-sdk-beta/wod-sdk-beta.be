@@ -18,7 +18,6 @@ public sealed class PeriodicJobTests
 {
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan Interval = TimeSpan.FromSeconds(30);
-    private static readonly TimeSpan StepSize = TimeSpan.FromSeconds(15);
 
     [Fact]
     public async Task Passes_RunOnTheIntervalEachInAFreshScope()
@@ -286,29 +285,27 @@ public sealed class PeriodicJobTests
     public async Task FailureBackoff_ShouldDoubleTheWaitUpToItsCap_AndASuccessResetsIt()
     {
         var probe = new JobProbe { FailFirstPasses = 4 };
-        var clock = new FakeTimeProvider();
+        var clock = new ParkingClock();
         using IHost host = await StartAsync(probe, clock, options =>
         {
             options.Interval = TimeSpan.FromMinutes(1);
             options.MaxFailureBackoff = TimeSpan.FromMinutes(5);
         });
 
-        await StepUntilAsync(clock, () => probe.Passes >= 6);
-
-        AssertGaps(probe, 2, 4, 5, 5, 1);
+        await AssertGapsAsync(clock, probe, 2, 4, 5, 5, 1);
     }
 
     [Fact]
     public async Task Backoff_ByDefault_ShouldCapAtEightIntervals()
     {
         var probe = new JobProbe { FailFirstPasses = 6 };
-        var clock = new FakeTimeProvider();
+        var clock = new ParkingClock();
         var logs = new LogRecorder();
         using IHost host = await StartAsync(probe, clock, options => options.Interval = TimeSpan.FromMinutes(1), logs);
 
-        await StepUntilAsync(clock, () => probe.Passes >= 6);
+        await AssertGapsAsync(clock, probe, 2, 4, 8, 8, 8);
 
-        AssertGaps(probe, 2, 4, 8, 8, 8);
+        await WaitUntilAsync(() => logs.Messages.Any(message => message.Contains("failed 6 passes in a row; the next pass waits 00:08:00", StringComparison.Ordinal)));
         logs.Messages.Should().Contain(message => message.Contains("failed 6 passes in a row; the next pass waits 00:08:00", StringComparison.Ordinal));
     }
 
@@ -316,14 +313,11 @@ public sealed class PeriodicJobTests
     public async Task Backoff_ByDefault_ShouldCapAtOneHour()
     {
         var probe = new JobProbe { FailFirstPasses = 6 };
-        var clock = new FakeTimeProvider();
+        var clock = new ParkingClock();
         var logs = new LogRecorder();
-        TimeSpan step = TimeSpan.FromMinutes(1);
         using IHost host = await StartAsync(probe, clock, options => options.Interval = TimeSpan.FromMinutes(10), logs);
 
-        await StepUntilAsync(clock, () => probe.Passes >= 6, step);
-
-        AssertGaps(probe, step, 20, 40, 60, 60, 60);
+        await AssertGapsAsync(clock, probe, 20, 40, 60, 60, 60);
         logs.Messages.Should().Contain(message => message.Contains("failed 5 passes in a row; the next pass waits 01:00:00", StringComparison.Ordinal));
     }
 
@@ -333,29 +327,24 @@ public sealed class PeriodicJobTests
     public async Task Backoff_ByDefault_ShouldBeOff_WhenTheIntervalIsAnHourOrMore(int intervalMinutes)
     {
         var probe = new JobProbe { FailFirstPasses = 4 };
-        var clock = new FakeTimeProvider();
-        TimeSpan step = TimeSpan.FromMinutes(intervalMinutes / 60);
+        var clock = new ParkingClock();
         using IHost host = await StartAsync(probe, clock, options => options.Interval = TimeSpan.FromMinutes(intervalMinutes));
 
-        await StepUntilAsync(clock, () => probe.Passes >= 4, step);
-
-        AssertGaps(probe, step, intervalMinutes, intervalMinutes, intervalMinutes);
+        await AssertGapsAsync(clock, probe, intervalMinutes, intervalMinutes, intervalMinutes);
     }
 
     [Fact]
     public async Task NoBackoff_WhenMaxFailureBackoffIsZero_ShouldKeepTheCadenceAfterAFailure()
     {
         var probe = new JobProbe { FailFirstPasses = 3 };
-        var clock = new FakeTimeProvider();
+        var clock = new ParkingClock();
         using IHost host = await StartAsync(probe, clock, options =>
         {
             options.Interval = TimeSpan.FromMinutes(1);
             options.MaxFailureBackoff = TimeSpan.Zero;
         });
 
-        await StepUntilAsync(clock, () => probe.Passes >= 4);
-
-        AssertGaps(probe, 1, 1, 1);
+        await AssertGapsAsync(clock, probe, 1, 1, 1);
     }
 
     [Fact]
@@ -553,29 +542,27 @@ public sealed class PeriodicJobTests
         }
     }
 
-    private static async Task StepUntilAsync(FakeTimeProvider clock, Func<bool> condition, TimeSpan? step = null)
+    // The clock follows the job: it moves only once the job is parked on its wait, so a pass stamps the exact instant its wait ends however loaded the machine is.
+    private static async Task AssertGapsAsync(ParkingClock clock, JobProbe probe, params int[] expectedMinutes)
     {
-        DateTime deadline = DateTime.UtcNow + TimeSpan.FromSeconds(30);
-        while (!condition())
+        TimeSpan lastSecond = TimeSpan.FromSeconds(1);
+        await WaitUntilAsync(() => probe.Passes >= 1);
+        for (var i = 0; i < expectedMinutes.Length; i++)
         {
-            DateTime.UtcNow.Should().BeBefore(deadline, "the job should reach the expected state");
-            clock.Advance(step ?? StepSize);
+            int wait = i + 1;
+            await WaitUntilAsync(() => clock.Timers >= wait);
+            clock.Advance(TimeSpan.FromMinutes(expectedMinutes[i]) - lastSecond);
             await Task.Delay(20);
+            probe.Passes.Should().Be(wait, $"gap {wait} is not over yet");
+            clock.Advance(lastSecond);
+            await WaitUntilAsync(() => probe.Passes > wait);
         }
-    }
 
-    private static void AssertGaps(JobProbe probe, params int[] expectedMinutes) => AssertGaps(probe, StepSize, expectedMinutes);
-
-    private static void AssertGaps(JobProbe probe, TimeSpan step, params int[] expectedMinutes)
-    {
         DateTimeOffset[] starts = [.. probe.Starts];
         starts.Length.Should().BeGreaterThanOrEqualTo(expectedMinutes.Length + 1);
         for (var i = 0; i < expectedMinutes.Length; i++)
         {
-            TimeSpan gap = starts[i + 1] - starts[i];
-            TimeSpan expected = TimeSpan.FromMinutes(expectedMinutes[i]);
-            gap.Should().BeGreaterThanOrEqualTo(expected, $"gap {i + 1} follows the backoff");
-            gap.Should().BeLessThan(expected + (3 * step), $"gap {i + 1} follows the backoff");
+            (starts[i + 1] - starts[i]).Should().Be(TimeSpan.FromMinutes(expectedMinutes[i]), $"gap {i + 1} follows the backoff");
         }
     }
 
@@ -600,6 +587,21 @@ public sealed class PeriodicJobTests
         {
             DateTime.UtcNow.Should().BeBefore(deadline, "the job should reach the expected state");
             await Task.Delay(10);
+        }
+    }
+
+    // A fake clock that counts the timers armed on it: the job arms one for each wait, so a test knows the job is parked before it moves time.
+    private sealed class ParkingClock : FakeTimeProvider
+    {
+        private int _timers;
+
+        public int Timers => Volatile.Read(ref _timers);
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            ITimer timer = base.CreateTimer(callback, state, dueTime, period);
+            Interlocked.Increment(ref _timers);
+            return timer;
         }
     }
 
