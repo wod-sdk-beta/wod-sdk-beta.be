@@ -190,7 +190,8 @@ internal sealed partial class NatsReceiveTransport(
             Body = body,
             BodyType = eventType,
             Destination = message.Subject,
-            DeliveryCount = (int)(message.Metadata?.NumDelivered ?? 1), // JetStream tracks redelivery natively
+            // JetStream tracks redelivery natively; the header holds the deliveries before this copy.
+            DeliveryCount = DeliveryCountHeader.Combine((int)(message.Metadata?.NumDelivered ?? 1), ReadOptional(headers, MessageHeaderConstants.DeliveryCount)),
             ContentType = headers.TryGetValue(MessageHeaderConstants.ContentType, out var contentType) ? contentType : "application/json",
             PartitionKey = headers.TryGetValue(MessageHeaderConstants.PartitionKey, out var partitionKey) && !string.IsNullOrEmpty(partitionKey) ? partitionKey : null,
             ReplyTo = ReadOptional(headers, MessageHeaderConstants.ReplyTo),

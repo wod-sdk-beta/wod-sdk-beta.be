@@ -21,6 +21,7 @@ internal sealed partial class SecondLevelRetryService
     private readonly IEventFaultPolicy _faultPolicy;
     private readonly IDelayedDeliveryService? _scheduler;
     private readonly DelayedRetryService? _delayedRetry;
+    private readonly ReceiveEndpointResolver? _endpoints;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<SecondLevelRetryService> _logger;
 
@@ -33,7 +34,8 @@ internal sealed partial class SecondLevelRetryService
         ILogger<SecondLevelRetryService> logger,
         IDelayedDeliveryService? scheduler = null,
         IEventFaultPolicy? faultPolicy = null,
-        DelayedRetryService? delayedRetry = null)
+        DelayedRetryService? delayedRetry = null,
+        ReceiveEndpointResolver? endpoints = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(busOptions);
@@ -44,6 +46,7 @@ internal sealed partial class SecondLevelRetryService
         _timeProvider = timeProvider;
         _scheduler = scheduler;
         _delayedRetry = delayedRetry;
+        _endpoints = endpoints;
         _logger = logger;
 
         // No registered policy: retry everything.
@@ -94,7 +97,7 @@ internal sealed partial class SecondLevelRetryService
         var envelope = context.Envelope;
 
         // Under delayed retry the first-level budget spans deliveries, so a mid-budget fault still owes fast attempts.
-        if (_delayedRetry is { IsActive: true } && Math.Max(envelope.DeliveryCount, 0) + 1 < _firstLevelRetry.MaxAttempts)
+        if (_delayedRetry is { IsActive: true } && Math.Max(envelope.DeliveryCount, 1) < _firstLevelRetry.MaxAttempts)
             return false;
 
         var tier = SecondLevelRetryHeaderConstants.ReadTier(envelope);
@@ -116,6 +119,10 @@ internal sealed partial class SecondLevelRetryService
             NotBeforeUtc = notBefore,
             Headers = headers,
         };
+
+        // Back to the endpoint that failed, not to every endpoint subscribed to the type.
+        if (_endpoints?.Resolve(envelope) is { } endpoint)
+            promoted = _endpoints.AddressTo(promoted, endpoint);
 
         try
         {

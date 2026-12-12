@@ -75,6 +75,10 @@ internal sealed partial class RabbitMqSendTransport(
         if (!string.IsNullOrEmpty(envelope.ConversationId))
             headers[MessageHeaderConstants.ConversationId] = envelope.ConversationId;
 
+        // The count of the deliveries before this copy, so a re-sent message keeps it across the broker's own counter.
+        if (DeliveryCountHeader.Format(envelope.DeliveryCount) is { } deliveryCount)
+            headers[MessageHeaderConstants.DeliveryCount] = deliveryCount;
+
         var properties = new BasicProperties
         {
             MessageId = envelope.MessageId,

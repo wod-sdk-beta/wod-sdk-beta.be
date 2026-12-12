@@ -39,6 +39,10 @@ internal static class NatsWireFormatMapper
         if (!string.IsNullOrEmpty(envelope.ConversationId))
             headers[MessageHeaderConstants.ConversationId] = envelope.ConversationId;
 
+        // The count of the deliveries before this copy, so a re-sent message keeps it across JetStream's own counter.
+        if (DeliveryCountHeader.Format(envelope.DeliveryCount) is { } deliveryCount)
+            headers[MessageHeaderConstants.DeliveryCount] = deliveryCount;
+
         return headers;
     }
 

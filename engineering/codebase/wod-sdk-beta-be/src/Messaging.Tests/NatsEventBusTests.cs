@@ -11,6 +11,9 @@ using WoD.Sdk.Beta.Be.Messaging.InMemory;
 using WoD.Sdk.Beta.Be.Messaging.Nats;
 using WoD.Sdk.Beta.Be.Messaging.Reliability;
 using WoD.Sdk.Beta.Be.Messaging.Buses;
+using WoD.Sdk.Beta.Be.Messaging.Models;
+using WoD.Sdk.Beta.Be.Messaging.Transport;
+using WoD.Sdk.Beta.Be.Testing.Messaging;
 
 namespace WoD.Sdk.Beta.Be.Messaging.Tests;
 
@@ -63,6 +66,28 @@ public sealed class NatsEventBusTests : IAsyncLifetime
         await host.StopAsync();
     }
 
+    [Fact]
+    public async Task Carries_the_delivery_count_across_a_resend()
+    {
+        var suffix = Guid.NewGuid().ToString("N");
+        using var host = await StartHostAsync(o => Configure(o, suffix), configureServices: services => services.AddMessagingRecorder());
+        var harness = MessagingTestHarness.Attach(host.Services, new MessagingHarnessOptions { QuietPeriod = TimeSpan.FromMilliseconds(750), Timeout = TimeSpan.FromSeconds(30) });
+
+        await Task.Delay(TimeSpan.FromSeconds(2)); // durable consumer provisioning + assignment
+        var resend = new EventEnvelopeModel
+        {
+            MessageId = "dc-" + suffix,
+            Body = new PingEvent { Value = "resent" },
+            BodyType = typeof(PingEvent),
+            DeliveryCount = 3,
+        };
+        await host.Services.GetRequiredService<ISendTransport>().SendAsync(resend, CancellationToken.None);
+
+        var consumed = await harness.Consumed.WaitForAsync<PingEvent>(timeout: TimeSpan.FromSeconds(30));
+        consumed[0].Envelope.DeliveryCount.Should().Be(3);
+        await host.StopAsync();
+    }
+
     private static void Configure(NatsOptions o, string suffix)
     {
         o.Stream = $"s-{suffix}";
@@ -71,7 +96,7 @@ public sealed class NatsEventBusTests : IAsyncLifetime
         o.DeadLetterSubject = $"dlq.{suffix}";
     }
 
-    private async Task<IHost> StartHostAsync(Action<NatsOptions> configure, Action<InMemoryEventBusOptions>? retry = null)
+    private async Task<IHost> StartHostAsync(Action<NatsOptions> configure, Action<InMemoryEventBusOptions>? retry = null, Action<IServiceCollection>? configureServices = null)
     {
         var builder = Host.CreateApplicationBuilder();
         builder.Services.AddScannedHandlerDependencies();
@@ -84,6 +109,8 @@ public sealed class NatsEventBusTests : IAsyncLifetime
             typeof(PingHandler).Assembly);
         if (retry is not null)
             builder.Services.Configure(retry);
+
+        configureServices?.Invoke(builder.Services);
 
         var host = builder.Build();
         await host.StartAsync();

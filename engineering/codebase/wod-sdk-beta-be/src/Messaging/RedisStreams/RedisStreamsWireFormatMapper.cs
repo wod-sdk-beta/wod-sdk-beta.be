@@ -41,6 +41,10 @@ internal static class RedisStreamsWireFormatMapper
         if (!string.IsNullOrEmpty(envelope.ConversationId))
             fields.Add(new NameValueEntry(MessageHeaderConstants.ConversationId, envelope.ConversationId));
 
+        // The count of the deliveries before this copy, so a re-sent entry keeps it across the pending list's own counter.
+        if (DeliveryCountHeader.Format(envelope.DeliveryCount) is { } deliveryCount)
+            fields.Add(new NameValueEntry(MessageHeaderConstants.DeliveryCount, deliveryCount));
+
         // Last, so an operator running XRANGE sees the metadata before a wall of serialized body.
         fields.Add(new NameValueEntry(RedisStreamsFieldConstants.Body, body));
         return [.. fields];

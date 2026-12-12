@@ -28,7 +28,8 @@ internal sealed partial class EventProcessingPipeline(
     IEnumerable<IConsumeObservingInterceptor> consumeObservers,
     IMessagingMetricsService metrics,
     ILogger<EventProcessingPipeline> logger,
-    DelayedRetryService? delayedRetry = null)
+    DelayedRetryService? delayedRetry = null,
+    ReceiveEndpointResolver? endpoints = null)
 {
     // Materialized once: the hot path only pays a length check when nothing is observing.
     private readonly IReceiveObservingInterceptor[] _receiveObservers = [.. receiveObservers];
@@ -48,6 +49,17 @@ internal sealed partial class EventProcessingPipeline(
             activity.SetTag("messaging.operation.name", "process");
             activity.SetTag("messaging.destination.name", envelope.Destination);
             activity.SetTag("messaging.message.id", envelope.MessageId);
+        }
+
+        // A re-sent message names the endpoint that failed; another endpoint on the same type or topic leaves it alone.
+        if (endpoints is { HasTopology: true }
+            && envelope.Headers.TryGetValue(MessageHeaderConstants.TargetEndpoint, out var target)
+            && !endpoints.Consumes(target))
+        {
+            LogNotAddressedHere(envelope.MessageId, target);
+            await context.AcknowledgeAsync(cancellationToken);
+            metrics.RecordConsumed(envelope.Destination, envelope.BodyType, ConsumeOutcome.Ignored);
+            return;
         }
 
         // Count a fault here because successful terminal outcomes are counted inside the core.
@@ -124,8 +136,8 @@ internal sealed partial class EventProcessingPipeline(
         var attempt = 0; // attempts run sequentially inside ExecuteAsync, so a plain counter is enough
         var outcomeRecorded = false; // did any attempt reach the record point below — see the Ignored count after the loop
 
-        // Add delayed-retry attempts carried on the envelope to this delivery's local attempt count.
-        var priorAttempts = delayedRetry is { IsActive: true } ? Math.Max(envelope.DeliveryCount, 0) : 0;
+        // Add delayed-retry attempts carried on the envelope to this delivery's local attempt count; a first delivery is count 1 on a broker, 0 in memory.
+        var priorAttempts = delayedRetry is { IsActive: true } ? Math.Max(envelope.DeliveryCount - 1, 0) : 0;
         await resilience.ExecuteAsync(async attemptToken =>
         {
             if (++attempt + priorAttempts > 1)
@@ -200,6 +212,9 @@ internal sealed partial class EventProcessingPipeline(
 
     [LoggerMessage(EventId = 6014, Level = LogLevel.Warning, Message = "Message {MessageId} was handled but its settlement failed; leaving it for the broker to redeliver")]
     private partial void LogSettlementFailed(Exception exception, string messageId);
+
+    [LoggerMessage(EventId = 6054, Level = LogLevel.Debug, Message = "Skipped message {MessageId}: it is addressed to endpoint {Endpoint}, which this process does not consume")]
+    private partial void LogNotAddressedHere(string messageId, string endpoint);
 
     [LoggerMessage(EventId = 6013, Level = LogLevel.Error, Message = "Processing exhausted for message {MessageId}; dead-lettering")]
     private partial void LogProcessingFailed(Exception exception, string messageId);

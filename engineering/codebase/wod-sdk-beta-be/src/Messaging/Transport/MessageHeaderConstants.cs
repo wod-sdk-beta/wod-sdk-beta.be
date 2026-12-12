@@ -49,6 +49,12 @@ public static class MessageHeaderConstants
     /// </summary>
     public const string DeliveryCount = ReservedPrefix + "delivery-count";
 
+    /// <summary>
+    /// Holds reserved. The consume endpoint a re-sent message (delayed retry, second-level retry, dead-letter redrive) is meant for;
+    /// a process that does not consume that endpoint acknowledges and skips the message.
+    /// </summary>
+    public const string TargetEndpoint = ReservedPrefix + "target-endpoint";
+
     /// <summary>Holds the reserved dead-letter reason header.</summary>
     public const string DeadLetterReason = ReservedPrefix + "dl-reason";
 

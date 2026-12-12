@@ -504,8 +504,8 @@ internal sealed partial class RedisStreamsReceiveTransport(
             Body = body,
             BodyType = eventType,
             Destination = stream,
-            // 1-based, off the PEL's own delivery count: 1 is the first delivery, not zero prior attempts.
-            DeliveryCount = deliveryCount,
+            // 1-based, off the PEL's own delivery count: 1 is the first delivery, not zero prior attempts. The header holds the deliveries before this copy.
+            DeliveryCount = DeliveryCountHeader.Combine(deliveryCount, ReadOptional(headers, MessageHeaderConstants.DeliveryCount)),
             ContentType = headers.TryGetValue(RedisStreamsFieldConstants.ContentType, out var contentType) ? contentType : "application/json",
             PartitionKey = ReadOptional(headers, RedisStreamsFieldConstants.PartitionKey),
             ReplyTo = ReadOptional(headers, MessageHeaderConstants.ReplyTo),

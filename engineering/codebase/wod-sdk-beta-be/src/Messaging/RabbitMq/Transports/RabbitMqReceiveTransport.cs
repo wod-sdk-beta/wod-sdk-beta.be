@@ -475,7 +475,8 @@ internal sealed partial class RabbitMqReceiveTransport(
             BodyType = eventType,
             Destination = delivery.RoutingKey,
             CorrelationId = delivery.BasicProperties.CorrelationId,
-            DeliveryCount = delivery.Redelivered ? 2 : 1, // classic queues expose only a redelivered flag; quorum queues' x-delivery-count is a follow-up
+            // Classic queues expose only a redelivered flag; the header holds the deliveries before this copy.
+            DeliveryCount = DeliveryCountHeader.Combine(delivery.Redelivered ? 2 : 1, ReadOptional(headers, MessageHeaderConstants.DeliveryCount)),
             ContentType = headers.TryGetValue(MessageHeaderConstants.ContentType, out var contentType) ? contentType : "application/json",
             PartitionKey = headers.TryGetValue(MessageHeaderConstants.PartitionKey, out var partitionKey) && !string.IsNullOrEmpty(partitionKey) ? partitionKey : null,
 

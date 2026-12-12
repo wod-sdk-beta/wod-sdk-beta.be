@@ -8,6 +8,8 @@ using WoD.Sdk.Beta.Be.Messaging.RedisStreams;
 using WoD.Sdk.Beta.Be.Messaging.Reliability;
 using WoD.Sdk.Beta.Be.Testing.Messaging;
 using WoD.Sdk.Beta.Be.Messaging.Buses;
+using WoD.Sdk.Beta.Be.Messaging.Models;
+using WoD.Sdk.Beta.Be.Messaging.Transport;
 
 namespace WoD.Sdk.Beta.Be.Messaging.Tests;
 
@@ -62,6 +64,33 @@ public sealed class RedisStreamsEventBusTests : IAsyncLifetime
         await harness.WaitForIdleAsync();
         (await database.StreamPendingAsync(stream, group)).PendingMessageCount.Should().Be(0);
 
+        await host.StopAsync();
+    }
+
+    [Fact]
+    public async Task Carries_the_delivery_count_across_a_resend()
+    {
+        var suffix = Guid.NewGuid().ToString("N");
+        var stream = $"wod.{suffix}";
+        var group = $"g-{suffix}";
+
+        await using var multiplexer = await ConnectionMultiplexer.ConnectAsync(Configuration);
+        await EnsureGroupFromBeginningAsync(multiplexer.GetDatabase(), stream, group);
+
+        using var host = await StartHostAsync(options => Configure(options, stream, group));
+        var harness = MessagingTestHarness.Attach(host.Services, BrokerTimings);
+
+        var resend = new EventEnvelopeModel
+        {
+            MessageId = "dc-" + suffix,
+            Body = new PingEvent { Value = "resent" },
+            BodyType = typeof(PingEvent),
+            DeliveryCount = 3,
+        };
+        await host.Services.GetRequiredService<ISendTransport>().SendAsync(resend, CancellationToken.None);
+
+        var consumed = await harness.Consumed.WaitForAsync<PingEvent>(timeout: Budget);
+        consumed[0].Envelope.DeliveryCount.Should().Be(3); // the header carries the count; the first read is native delivery 1
         await host.StopAsync();
     }
 

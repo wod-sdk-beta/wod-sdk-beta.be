@@ -21,6 +21,7 @@ internal sealed partial class DelayedRetryService
     private readonly IRetryPolicy _retryPolicy;
     private readonly IEventFaultPolicy _faultPolicy;
     private readonly IDelayedDeliveryService? _scheduler;
+    private readonly ReceiveEndpointResolver? _endpoints;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<DelayedRetryService> _logger;
 
@@ -32,7 +33,8 @@ internal sealed partial class DelayedRetryService
         IEnumerable<ITransportCapabilities> capabilities,
         ILogger<DelayedRetryService> logger,
         IDelayedDeliveryService? scheduler = null,
-        IEventFaultPolicy? faultPolicy = null)
+        IEventFaultPolicy? faultPolicy = null,
+        ReceiveEndpointResolver? endpoints = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(busOptions);
@@ -44,6 +46,7 @@ internal sealed partial class DelayedRetryService
         _retryPolicy = retryPolicy;
         _timeProvider = timeProvider;
         _scheduler = scheduler;
+        _endpoints = endpoints;
         _logger = logger;
 
         // An unregistered policy resolves to retry-everything.
@@ -93,19 +96,26 @@ internal sealed partial class DelayedRetryService
 
         var envelope = context.Envelope;
         var config = _options.Retry ?? _sharedRetry;
-        var attempt = Math.Max(envelope.DeliveryCount, 0) + 1;
+
+        // A delivery's ordinal: a fresh in-memory message is count 0 and a broker's first delivery is 1, so both are the first.
+        var ordinal = Math.Max(envelope.DeliveryCount, 1);
 
         // Cap redeliveries before consulting IRetryPolicy — a policy that never gives up would loop a poison message forever.
-        if (attempt >= config.MaxAttempts)
+        if (ordinal >= config.MaxAttempts)
             return false;
 
-        var delay = _retryPolicy.NextDelay(attempt, config);
+        var delay = _retryPolicy.NextDelay(ordinal, config);
         if (delay is null)
             return false;
 
-        // Stamp the attempt onto the wire copy — the in-process counter dies once this delivery settles.
+        // Stamp the next ordinal onto the wire copy — the in-process counter dies once this delivery settles.
+        var attempt = ordinal + 1;
         var notBefore = _timeProvider.GetUtcNow() + delay.Value;
         var scheduled = envelope with { DeliveryCount = attempt, NotBeforeUtc = notBefore };
+
+        // Back to the endpoint that failed, not to every endpoint subscribed to the type.
+        if (_endpoints?.Resolve(envelope) is { } endpoint)
+            scheduled = _endpoints.AddressTo(scheduled, endpoint);
 
         try
         {

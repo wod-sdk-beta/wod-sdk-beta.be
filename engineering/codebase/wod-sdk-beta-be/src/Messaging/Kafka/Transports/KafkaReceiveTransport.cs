@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Reflection;
 using System.Text;
 using Confluent.Kafka;
@@ -193,24 +192,13 @@ internal sealed partial class KafkaReceiveTransport(
             BodyType = eventType,
             Destination = result.Topic,
             PartitionKey = result.Message.Key,
-            DeliveryCount = ReadDeliveryCount(headers),
+            DeliveryCount = DeliveryCountHeader.Combine(1, ReadOptional(headers, MessageHeaderConstants.DeliveryCount)), // a re-consumed record is a first delivery of its copy
             ContentType = headers.TryGetValue(MessageHeaderConstants.ContentType, out var contentType) ? contentType : "application/json",
             ReplyTo = ReadOptional(headers, MessageHeaderConstants.ReplyTo),
             CorrelationId = ReadOptional(headers, MessageHeaderConstants.CorrelationId),
             ConversationId = ReadOptional(headers, MessageHeaderConstants.ConversationId),
             Headers = headers,
         };
-    }
-
-    /// <summary>The delivery count the producer stamped, or 1 when no header is present.</summary>
-    private static int ReadDeliveryCount(Dictionary<string, string> headers)
-    {
-        // Treat Kafka reconsumption as a first delivery because the wire record has no attempt count.
-        if (!headers.TryGetValue(MessageHeaderConstants.DeliveryCount, out var raw))
-            return 1;
-
-        // A malformed or non-positive value counts as a first delivery, so a bad header cannot dead-letter on arrival.
-        return int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var count) && count > 0 ? count : 1;
     }
 
     private static string? ReadOptional(Dictionary<string, string> headers, string key)

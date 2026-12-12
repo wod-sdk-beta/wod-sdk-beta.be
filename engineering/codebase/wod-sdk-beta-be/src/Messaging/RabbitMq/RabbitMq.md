@@ -43,6 +43,10 @@ publish → exchange "wod.events" (topic, routing key = destination)
 - **No retry wraps the publish.** A republish after an ambiguous failure duplicates the message, so the idempotency
   decision stays with the caller.
 
+- **Delivery count.** A re-sent message carries `wod-delivery-count`, the deliveries before it; the consumer reports
+  that count plus its own redeliveries (the `redelivered` flag counts as one), and a retry is addressed to the failing
+  endpoint's queue (`wod-target-endpoint`).
+
 ## Capabilities
 
 `RabbitMqCapabilities`: `NativeDeadLetter = true` · `NativeDelay/NativeDedupe/NativeOrdering = false` (delay/dedupe emulated by the SDK where needed; single-queue only).

@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Reflection;
 using System.Text;
 using Confluent.Kafka;
@@ -53,8 +52,8 @@ internal sealed class KafkaSendTransport(
             headers.Add(MessageHeaderConstants.ConversationId, Encoding.UTF8.GetBytes(envelope.ConversationId));
 
         // Carry an advanced DeliveryCount onto the new record so the next consumer learns the attempt count.
-        if (envelope.DeliveryCount > 0)
-            headers.Add(MessageHeaderConstants.DeliveryCount, Encoding.UTF8.GetBytes(envelope.DeliveryCount.ToString(CultureInfo.InvariantCulture)));
+        if (DeliveryCountHeader.Format(envelope.DeliveryCount) is { } deliveryCount)
+            headers.Add(MessageHeaderConstants.DeliveryCount, Encoding.UTF8.GetBytes(deliveryCount));
 
         var message = new Message<string, byte[]>
         {

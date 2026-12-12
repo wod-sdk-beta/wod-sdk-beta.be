@@ -55,6 +55,21 @@ public sealed class FallbackMessageIdTests
     }
 
     [Fact]
+    public async Task A_service_bus_message_with_a_delivery_count_header_adds_its_native_redeliveries()
+    {
+        await using var provider = BuildServiceBus();
+        var transport = (AzureServiceBusReceiveTransport)provider.GetRequiredService<IReceiveTransport>();
+
+        var fresh = transport.TryReconstruct(ServiceBusDelivery(provider, sequenceNumber: 1, deliveryCount: 1, countHeader: "3"), "orders-queue");
+        var redelivered = transport.TryReconstruct(ServiceBusDelivery(provider, sequenceNumber: 1, deliveryCount: 2, countHeader: "3"), "orders-queue");
+        var unmarked = transport.TryReconstruct(ServiceBusDelivery(provider, sequenceNumber: 2, deliveryCount: 2), "orders-queue");
+
+        fresh!.DeliveryCount.Should().Be(3); // three deliveries before this copy, the first of the copy itself
+        redelivered!.DeliveryCount.Should().Be(4);
+        unmarked!.DeliveryCount.Should().Be(2); // no header: the native count alone
+    }
+
+    [Fact]
     public async Task The_same_service_bus_sequence_number_on_two_entities_gives_two_ids()
     {
         await using var provider = BuildServiceBus();
@@ -115,16 +130,22 @@ public sealed class FallbackMessageIdTests
         return new BasicDeliverEventArgs("consumer", 1, redelivered, "ex", "rk", properties, Body(provider, value));
     }
 
-    private static ServiceBusReceivedMessage ServiceBusDelivery(IServiceProvider provider, long sequenceNumber, int deliveryCount)
-        => ServiceBusModelFactory.ServiceBusReceivedMessage(
+    private static ServiceBusReceivedMessage ServiceBusDelivery(IServiceProvider provider, long sequenceNumber, int deliveryCount, string? countHeader = null)
+    {
+        var properties = new Dictionary<string, object>
+        {
+            [AzureServiceBusHeaderConstants.EventType] = EventType,
+            [AzureServiceBusHeaderConstants.ContentType] = "application/json",
+        };
+        if (countHeader is not null)
+            properties[MessageHeaderConstants.DeliveryCount] = countHeader;
+
+        return ServiceBusModelFactory.ServiceBusReceivedMessage(
             body: BinaryData.FromBytes(Body(provider, "v")),
             sequenceNumber: sequenceNumber,
             deliveryCount: deliveryCount,
-            properties: new Dictionary<string, object>
-            {
-                [AzureServiceBusHeaderConstants.EventType] = EventType,
-                [AzureServiceBusHeaderConstants.ContentType] = "application/json",
-            });
+            properties: properties);
+    }
 
     private static byte[] Body(IServiceProvider provider, string value)
         => provider.GetRequiredService<IMessageSerializer>().Serialize(new RedeliveryProbeEvent { Value = value }, typeof(RedeliveryProbeEvent));

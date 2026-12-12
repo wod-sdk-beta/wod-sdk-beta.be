@@ -277,8 +277,8 @@ internal sealed partial class AzureServiceBusReceiveTransport(
             Destination = message.Subject ?? string.Empty,
             CorrelationId = message.CorrelationId,
 
-            // Native delivery count, incremented by the broker on every lock expiry or abandon; starts at 1.
-            DeliveryCount = message.DeliveryCount,
+            // Native delivery count, incremented by the broker on every lock expiry or abandon; starts at 1. The header holds the deliveries before this copy.
+            DeliveryCount = DeliveryCountHeader.Combine(message.DeliveryCount, ReadOptional(headers, MessageHeaderConstants.DeliveryCount)),
             ContentType = headers.TryGetValue(AzureServiceBusHeaderConstants.ContentType, out var contentType) ? contentType : message.ContentType ?? "application/json",
 
             // Session id first: the key the broker ordered by. The header is the fallback on a non-session entity.

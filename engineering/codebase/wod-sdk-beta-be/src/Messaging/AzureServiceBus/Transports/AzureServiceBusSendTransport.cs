@@ -65,6 +65,10 @@ internal sealed class AzureServiceBusSendTransport(
         if (!string.IsNullOrEmpty(envelope.ConversationId))
             message.ApplicationProperties[AzureServiceBusHeaderConstants.ConversationId] = envelope.ConversationId;
 
+        // The count of the deliveries before this copy, so a re-sent message keeps it across the broker's own counter.
+        if (DeliveryCountHeader.Format(envelope.DeliveryCount) is { } deliveryCount)
+            message.ApplicationProperties[MessageHeaderConstants.DeliveryCount] = deliveryCount;
+
         ApplyOrderingKey(message, envelope);
 
         // Native per-message TTL: Service Bus clamps it to the entity default, and a non-positive hint is dropped.

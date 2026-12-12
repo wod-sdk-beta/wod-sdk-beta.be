@@ -89,6 +89,7 @@ public static class MessagingServiceCollectionExtensions
         services.TryAddSingleton<MessageSerializerRegistry>(); // selects the deserializer by the received wod-content-type; one registered serializer = today's behaviour
         GetOrAddMessageTypeRegistry(services); // ensure the type registry singleton exists (populated by the handler/contract scan)
         services.TryAddSingleton<IMessageTypeMapper, MessageTypeMapper>();
+        services.TryAddSingleton<ReceiveEndpointResolver>(); // names the endpoint a retry returns to; inert without a topology
         services.AddMessagePump();
         return services;
     }
