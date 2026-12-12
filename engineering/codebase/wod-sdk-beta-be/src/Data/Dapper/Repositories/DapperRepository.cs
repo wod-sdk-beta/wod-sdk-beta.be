@@ -6,6 +6,7 @@ using WoD.Sdk.Beta.Be.Data.Abstractions;
 using WoD.Sdk.Beta.Be.Data.Extensions;
 using WoD.Sdk.Beta.Be.Data.Sessions;
 using WoD.Sdk.Beta.Be.Data.Specs;
+using WoD.Sdk.Beta.Be.Foundation.Errors;
 using WoD.Sdk.Beta.Be.Foundation.Results;
 using WoD.Sdk.Beta.Be.Foundation.Validation;
 using WoD.Sdk.Beta.Be.Tenancy.Core;
@@ -25,6 +26,10 @@ namespace WoD.Sdk.Beta.Be.Data.Dapper.Repositories;
 ///     a stale token raises <see cref="ConcurrencyConflictException"/>
 ///   - when an <see cref="ITenantContext"/> is available, tenant-owned rows (a string tenant property) are stamped and
 ///     restricted to the current tenant; no tenant means an explicit unscoped system operation
+///   - a soft-delete property turns deletes into <c>SET deleted_at</c> and keeps updates off deleted rows, as EF does;
+///     <see cref="PurgeByIdAsync"/> removes physically
+///   - an update or delete that finds no live row returns a <see cref="AppErrorType.NotFound"/> failure; a stale token
+///     on an existing row still raises <see cref="ConcurrencyConflictException"/>
 /// </remarks>
 /// <typeparam name="TEntity">The entity type — must declare <see cref="IHasTableName"/>.</typeparam>
 /// <typeparam name="TId">The primary-key type.</typeparam>
@@ -33,6 +38,7 @@ public class DapperRepository<TEntity, TId> : IRepository<TEntity, TId>
     where TId : notnull, IEquatable<TId>
 {
     private const string IdProperty = nameof(IEntityWithId<TId>.Id);
+    private const string SoftDeletedAtParameter = "SoftDeletedAt";
 
     /// <summary>The read half, shared with the read-only Dapper repository, so reads are written once.</summary>
     private readonly DapperReadRepository<TEntity, TId> _reads;
@@ -112,8 +118,11 @@ public class DapperRepository<TEntity, TId> : IRepository<TEntity, TId>
     /// <summary>Property names omitted from <c>UPDATE</c> SET lists (identity / immutable / computed columns). Default: <c>Id</c>.</summary>
     protected virtual IReadOnlyCollection<string> ExcludedOnUpdate => [IdProperty];
 
-    /// <summary>Gets whether generated reads include logically deleted rows. Defaults to false.</summary>
+    /// <summary>Gets whether generated reads and updates include logically deleted rows. Defaults to false.</summary>
     protected virtual bool IncludeSoftDeleted => false;
+
+    /// <summary>Gets the clock that stamps a soft delete.</summary>
+    protected virtual TimeProvider Clock => TimeProvider.System;
 
     private string Table => _reads.Table;
     private string IdColumn => _reads.IdColumn;
@@ -184,28 +193,35 @@ public class DapperRepository<TEntity, TId> : IRepository<TEntity, TId>
             _map.Tenant!.Property.SetValue(entity, tenantId);
 
         var tenantPredicate = tenantId is null ? string.Empty : $" AND {TenantIdColumn} = @{_map.Tenant!.Property.Name}";
-        var sql = $"UPDATE {Table} SET {UpdateAssignments}{RowVersionOutput} WHERE {IdColumn} = @{IdProperty}{TokenPredicates}{tenantPredicate}{XminReturning}";
+        var sql = $"UPDATE {Table} SET {UpdateAssignments}{RowVersionOutput} WHERE {IdColumn} = @{IdProperty}{TokenPredicates}{tenantPredicate}{LivePredicate}{XminReturning}";
         var stamp = _map.Token is { Kind: ConcurrencyTokenKind.Stamp } ? Guid.NewGuid().ToString("N") : null;
         await using var lease = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         var command = new CommandDefinition(sql, TokenParameters(entity, stamp), transaction: lease.Transaction, cancellationToken: cancellationToken);
         if (_map.Token is not { } token)
         {
-            await lease.Connection.ExecuteAsync(command).ConfigureAwait(false);
-            return Result.Ok();
+            return await lease.Connection.ExecuteAsync(command).ConfigureAwait(false) == 0
+                ? await NoLiveRowAsync(entity, tokenGuarded: false, cancellationToken).ConfigureAwait(false)
+                : Result.Ok();
         }
 
         switch (token.Kind)
         {
             case ConcurrencyTokenKind.Xmin:
-                var xmin = await lease.Connection.ExecuteScalarAsync<long?>(command).ConfigureAwait(false) ?? throw Conflict(entity);
+                if (await lease.Connection.ExecuteScalarAsync<long?>(command).ConfigureAwait(false) is not { } xmin)
+                    return await NoLiveRowAsync(entity, tokenGuarded: true, cancellationToken).ConfigureAwait(false);
+
                 token.Column.Property.SetValue(entity, (uint)xmin);
                 break;
             case ConcurrencyTokenKind.RowVersion:
-                token.Column.Property.SetValue(entity, await lease.Connection.ExecuteScalarAsync<byte[]?>(command).ConfigureAwait(false) ?? throw Conflict(entity));
+                if (await lease.Connection.ExecuteScalarAsync<byte[]?>(command).ConfigureAwait(false) is not { } rowVersion)
+                    return await NoLiveRowAsync(entity, tokenGuarded: true, cancellationToken).ConfigureAwait(false);
+
+                token.Column.Property.SetValue(entity, rowVersion);
                 break;
             default:
                 if (await lease.Connection.ExecuteAsync(command).ConfigureAwait(false) == 0)
-                    throw Conflict(entity);
+                    return await NoLiveRowAsync(entity, tokenGuarded: true, cancellationToken).ConfigureAwait(false);
+
                 token.Column.Property.SetValue(entity, token.Kind == ConcurrencyTokenKind.Stamp ? stamp : Increment(token.Column.Property.GetValue(entity), token.Column.Property.PropertyType));
                 break;
         }
@@ -221,7 +237,9 @@ public class DapperRepository<TEntity, TId> : IRepository<TEntity, TId>
         if (_map.Token is null)
         {
             var deleted = await DeleteByIdAsync(entity.Id, cancellationToken).ConfigureAwait(false);
-            return deleted.Match(_ => Result.Ok(), Result.Fail);
+            return await deleted.Match(
+                found => found ? Task.FromResult<Result>(Result.Ok()) : NoLiveRowAsync(entity, tokenGuarded: false, cancellationToken),
+                error => Task.FromResult<Result>(Result.Fail(error))).ConfigureAwait(false);
         }
 
         var tenantId = CurrentTenantId;
@@ -234,28 +252,65 @@ public class DapperRepository<TEntity, TId> : IRepository<TEntity, TId>
             tenantPredicate = $" AND {TenantIdColumn} = @ScopeTenantId";
         }
 
-        var sql = $"DELETE FROM {Table} WHERE {IdColumn} = @{IdProperty}{TokenPredicates}{tenantPredicate}";
+        parameters.Add(SoftDeletedAtParameter, Clock.GetUtcNow());
+        var sql = RemoveSql($"{IdColumn} = @{IdProperty}{TokenPredicates}{tenantPredicate}", "@" + SoftDeletedAtParameter);
         await using var lease = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         var affected = await lease.Connection.ExecuteAsync(
             new CommandDefinition(sql, parameters, transaction: lease.Transaction, cancellationToken: cancellationToken)).ConfigureAwait(false);
-        if (affected == 0)
-            throw Conflict(entity);
-
-        return Result.Ok();
+        return affected == 0 ? await NoLiveRowAsync(entity, tokenGuarded: true, cancellationToken).ConfigureAwait(false) : Result.Ok();
     }
 
     /// <inheritdoc />
+    /// <remarks>A soft-delete entity is stamped deleted, not removed; <see cref="PurgeByIdAsync"/> removes it.</remarks>
     public virtual async Task<Result<bool>> DeleteByIdAsync(TId id, CancellationToken cancellationToken = default)
     {
-        var sql = $"DELETE FROM {Table} WHERE {IdColumn} = {SqlNamingMapper.ParRef(IdProperty, Naming.ParameterCase)}";
-        var tenantId = CurrentTenantId;
-        if (tenantId is not null)
-            sql += $" AND {TenantIdColumn} = {TenantIdParameterReference}";
+        var parameters = _reads.ParamsForId(id, CurrentTenantId);
+        if (_map.SoftDelete is not null)
+            parameters.Add(SqlNamingMapper.Par(SoftDeletedAtParameter, Naming.ParameterCase), Clock.GetUtcNow());
 
+        var sql = RemoveSql(
+            RemoveWhere(),
+            SqlNamingMapper.ParRef(SoftDeletedAtParameter, Naming.ParameterCase));
         await using var lease = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         var affected = await lease.Connection.ExecuteAsync(
-            new CommandDefinition(sql, ParamsForId(id, tenantId), transaction: lease.Transaction, cancellationToken: cancellationToken)).ConfigureAwait(false);
+            new CommandDefinition(sql, parameters, transaction: lease.Transaction, cancellationToken: cancellationToken)).ConfigureAwait(false);
         return Result<bool>.Ok(affected > 0);
+    }
+
+    /// <summary>Physically removes the row <paramref name="id"/>, a soft-deleted one included.</summary>
+    /// <param name="id">The primary key.</param>
+    /// <param name="cancellationToken">Cancels the delete.</param>
+    /// <returns><see langword="true"/> when a row was removed.</returns>
+    public virtual async Task<Result<bool>> PurgeByIdAsync(TId id, CancellationToken cancellationToken = default)
+    {
+        var sql = $"DELETE FROM {Table} WHERE {RemoveWhere()}";
+        await using var lease = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        var affected = await lease.Connection.ExecuteAsync(
+            new CommandDefinition(sql, _reads.ParamsForId(id, CurrentTenantId), transaction: lease.Transaction, cancellationToken: cancellationToken)).ConfigureAwait(false);
+        return Result<bool>.Ok(affected > 0);
+    }
+
+    private string RemoveWhere()
+    {
+        var where = $"{IdColumn} = {SqlNamingMapper.ParRef(IdProperty, Naming.ParameterCase)}";
+        return CurrentTenantId is null ? where : $"{where} AND {TenantIdColumn} = {TenantIdParameterReference}";
+    }
+
+    /// <summary>A soft-delete table stamps the live row deleted; any other table loses it.</summary>
+    private string RemoveSql(string where, string deletedAtReference) => _map.SoftDelete is { } softDelete
+        ? $"UPDATE {Table} SET {softDelete.Column} = {deletedAtReference} WHERE {where} AND {softDelete.Column} IS NULL"
+        : $"DELETE FROM {Table} WHERE {where}";
+
+    /// <summary>Appended to an update so a soft-deleted row stays out of reach, as it does for reads.</summary>
+    private string LivePredicate => _map.SoftDelete is { } softDelete && !IncludeSoftDeleted ? $" AND {softDelete.Column} IS NULL" : string.Empty;
+
+    /// <summary>A write that changed no row: a conflict when the row is live and the token moved, else a missing row.</summary>
+    private async Task<Result> NoLiveRowAsync(TEntity entity, bool tokenGuarded, CancellationToken cancellationToken)
+    {
+        if (tokenGuarded && await _reads.ExistsAsync(entity.Id, cancellationToken).ConfigureAwait(false))
+            throw Conflict(entity);
+
+        return Result.Fail(AppError.Of(AppErrorType.NotFound, $"{typeof(TEntity).Name} '{entity.Id}' was not found."));
     }
 
     private ValueTask<DataConnectionLease> OpenConnectionAsync(CancellationToken cancellationToken)

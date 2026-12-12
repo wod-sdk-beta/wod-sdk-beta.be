@@ -28,9 +28,14 @@ See [data sessions](../Sessions/sessions.spec.md) for nesting and rollback recov
 `IEntityWithId<TId>` and `IHasTableName`. Ambient tenants scope generated CRUD; no ambient tenant
 means an explicit unscoped system/admin operation.
 
-All generated reads exclude rows whose `IDeletedTimeAuditable.DeletedAt` is set (`deleted_at IS NULL`). A specialized administrative repository
-can override `IncludeSoftDeleted`. This is a read policy; generated deletes remain physical deletes.
-Custom SQL owns equivalent tenant and soft-delete predicates.
+All generated reads and updates exclude rows whose `IDeletedTimeAuditable.DeletedAt` is set (`deleted_at IS NULL`); a specialized
+administrative repository can override `IncludeSoftDeleted`. A generated delete of such an entity runs
+`UPDATE ... SET deleted_at = @now WHERE ... AND deleted_at IS NULL`, as the EF repository does (no `DeletedBy`: the repository
+has no actor); `PurgeByIdAsync(id)` is the physical `DELETE`. Custom SQL owns equivalent tenant and soft-delete predicates.
+
+An update or `DeleteAsync(entity)` that finds no live row (missing, another tenant's or soft-deleted) returns a `NotFound`
+failure; a row that exists but carries another token still raises `ConcurrencyConflictException`. `DeleteByIdAsync` reports
+a miss as `false`.
 
 PostgreSQL `IHasXmin` reads explicitly select `xmin`. Insert/update property lists omit that
 store-generated column. Insert does not refresh its value: re-read before EF attachment.
@@ -48,7 +53,7 @@ Generated `UpdateAsync` and `DeleteAsync(entity)` check the entity's concurrency
 | `IHasXmin` | `WHERE xmin = …`, `RETURNING xmin`; the entity's `Xmin` is refreshed | same check |
 | `IRowVersioned` | `WHERE row_version = @RowVersion`, `OUTPUT INSERTED.row_version` (SQL Server) | same check |
 
-`DeleteByIdAsync(id)` carries no token and stays unchecked. Unsigned columns (`uint` tokens) bind as
+`DeleteByIdAsync(id)` and `PurgeByIdAsync(id)` carry no token and stay unchecked. Unsigned columns (`uint` tokens) bind as
 `long`, since neither Npgsql nor SqlClient accepts unsigned parameters.
 
 A registered `EntitySpec` (`AddEntitySpecs`) shapes the generated SQL: table and column names, ignored properties,
