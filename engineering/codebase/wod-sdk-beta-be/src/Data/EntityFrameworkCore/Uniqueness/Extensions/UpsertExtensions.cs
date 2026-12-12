@@ -105,7 +105,7 @@ public static class UpsertExtensions
     {
         if (context.Database.CurrentTransaction is not null)
         {
-            return await context.TrySaveChangesUniqueAsync(constraintName, cancellationToken).ConfigureAwait(false);
+            return await UniqueSaveExtensions.TrySaveAsync(context, candidate, constraintName, cancellationToken).ConfigureAwait(false);
         }
 
         try

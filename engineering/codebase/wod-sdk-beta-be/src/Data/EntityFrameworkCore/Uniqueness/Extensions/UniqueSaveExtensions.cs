@@ -18,16 +18,35 @@ public static class UniqueSaveExtensions
     /// <param name="constraintName">The PostgreSQL constraint that counts as a conflict; <see langword="null"/> accepts any unique one.</param>
     /// <param name="cancellationToken">Cancels the save.</param>
     /// <returns><see langword="true"/> when saved; <see langword="false"/> when the constraint rejected the write.</returns>
-    /// <remarks>
-    ///   - a conflict rolls back to the savepoint, so the transaction stays usable
-    ///   - entities the failed save was adding are detached; modified ones keep their pending values
-    ///   - SQLite reports no constraint name, so there any unique violation counts
-    /// </remarks>
+    /// <remarks>Detaches the one entity the violation names; two or more rethrow. Pass a candidate when other inserts are pending.</remarks>
     /// <exception cref="InvalidOperationException">No transaction is active.</exception>
-    public static async Task<bool> TrySaveChangesUniqueAsync(
+    [Obsolete("Pass the entity being inserted: TrySaveChangesUniqueAsync(candidate, constraintName, cancellationToken).")]
+    public static Task<bool> TrySaveChangesUniqueAsync(
         this DbContext context,
         string? constraintName = null,
+        CancellationToken cancellationToken = default) =>
+        TrySaveAsync(context, candidate: null, constraintName, cancellationToken);
+
+    /// <summary>Saves pending changes under a savepoint, reporting a unique conflict on <paramref name="candidate"/> instead of throwing.</summary>
+    /// <param name="context">The context, with an active transaction.</param>
+    /// <param name="candidate">The tracked entity whose insert may collide.</param>
+    /// <param name="constraintName">The PostgreSQL constraint that counts as a conflict; <see langword="null"/> accepts any unique one.</param>
+    /// <param name="cancellationToken">Cancels the save.</param>
+    /// <returns><see langword="true"/> when saved; <see langword="false"/> when the constraint rejected the candidate.</returns>
+    /// <remarks>Only the candidate is detached; a conflict from any other entity throws.</remarks>
+    /// <exception cref="InvalidOperationException">No transaction is active.</exception>
+    public static Task<bool> TrySaveChangesUniqueAsync(
+        this DbContext context,
+        object candidate,
+        string? constraintName = null,
         CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(candidate);
+        return TrySaveAsync(context, candidate, constraintName, cancellationToken);
+    }
+
+    internal static async Task<bool> TrySaveAsync(
+        DbContext context, object? candidate, string? constraintName, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
         IDbContextTransaction transaction = context.Database.CurrentTransaction
@@ -44,7 +63,14 @@ public static class UniqueSaveExtensions
         {
             await transaction.RollbackToSavepointAsync(Savepoint, cancellationToken).ConfigureAwait(false);
             await transaction.ReleaseSavepointAsync(Savepoint, cancellationToken).ConfigureAwait(false);
-            foreach (var entry in exception.Entries.Where(entry => entry.State == EntityState.Added))
+            var added = exception.Entries.Where(entry => entry.State == EntityState.Added
+                && (candidate is null || ReferenceEquals(entry.Entity, candidate))).ToList();
+            if (candidate is not null ? added.Count == 0 : added.Count > 1)
+            {
+                throw; // without a candidate, several named inserts cannot say which one collided
+            }
+
+            foreach (var entry in added)
             {
                 entry.State = EntityState.Detached;
             }
@@ -85,7 +111,7 @@ public static class UniqueSaveExtensions
             string key = nextKey();
             applyKey(entity, key);
             context.Add(entity);
-            if (await context.TrySaveChangesUniqueAsync(constraintName, cancellationToken).ConfigureAwait(false))
+            if (await TrySaveAsync(context, entity, constraintName, cancellationToken).ConfigureAwait(false))
             {
                 return key;
             }

@@ -101,6 +101,39 @@ public sealed class UpsertTests(DataTestDb testDb)
     }
 
     [Fact]
+    public async Task PostgresLostRaceInsideATransaction_KeepsOtherPendingInserts()
+    {
+        await using var rival = await OpenPostgresAsync();
+        await using var context = await OpenPostgresAsync(new RaceInterceptor(() => InsertAsync(rival, "a", "winner")));
+        await using var transaction = await context.Database.BeginTransactionAsync();
+        context.Add(Item("b", "pending"));
+
+        var outcome = await context.UpsertAsync(item => item.Key == "a", Item("a", "mine"), stored => stored.Value = "mine", KeyConstraint);
+        await transaction.CommitAsync();
+
+        Assert.Equal(UpsertAction.Updated, outcome.Action);
+        Assert.Equal(["a:mine", "b:pending"], await RowsAsync(rival));
+    }
+
+    [Fact]
+    public async Task ConflictOfAnotherPendingInsertInsideATransaction_ThrowsInsteadOfDroppingIt()
+    {
+        await using var context = await OpenSqliteAsync();
+        context.Add(Item("x", "stored"));
+        await context.SaveChangesAsync();
+        await using var transaction = await context.Database.BeginTransactionAsync();
+        var duplicate = Item("x", "duplicate");
+        var candidate = Item("a", "mine");
+        context.Add(duplicate);
+
+        await Assert.ThrowsAsync<DbUpdateException>(() =>
+            context.UpsertAsync(item => item.Key == "a", candidate, stored => stored.Value = "mine"));
+
+        Assert.Equal(EntityState.Added, context.Entry(duplicate).State);
+        Assert.Equal(EntityState.Added, context.Entry(candidate).State);
+    }
+
+    [Fact]
     public async Task PostgresConcurrentUpserts_AllSucceedOnOneRow()
     {
         await using (await OpenPostgresAsync())

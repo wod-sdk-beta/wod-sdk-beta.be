@@ -17,7 +17,12 @@ await transaction.CommitAsync(ct);
 ```
 
 - `TrySaveChangesUniqueAsync` saves under a savepoint and returns `false` on the named unique constraint.
-- A conflict rolls back to the savepoint, detaches the entities being added and leaves the transaction usable.
+- A conflict rolls back to the savepoint, detaches the entity being added and leaves the transaction usable.
+- Pass the candidate (`TrySaveChangesUniqueAsync(candidate, ...)`): only the candidate is detached, and a conflict
+  raised by another entity throws, with the savepoint rolled back, instead of dropping it.
+  `SaveWithGeneratedKeyAsync` and the upserts always pass theirs.
+- The overload without a candidate is `[Obsolete]`: it detaches the one added entity the violation names and rethrows
+  when several are named (PostgreSQL names every entry of a failed batch, so two pending inserts always rethrow).
 - Any other failure still throws, including a unique violation on a different constraint.
 - `SaveWithGeneratedKeyAsync` bounds the retries, so a saturated key space ends in `null`, not a spin.
 - The database constraint stays authoritative; no exists-then-insert probe runs.
@@ -44,4 +49,5 @@ var claim = await db.AddIfAbsentAsync(row => row.Key == key, new ClaimEntity { K
   rolls back alone and the context's other pending changes save with the retry.
 - The save writes every pending change, as `SaveChangesAsync` does; the returned entity stays tracked.
 - Three lost races in a row (the key inserted and deleted concurrently) throw `InvalidOperationException`.
-- Another constraint's conflict and a concurrency-token conflict still throw.
+- Another constraint's conflict, another pending insert's conflict and a concurrency-token conflict still throw.
+- On PostgreSQL a failed batch names all its entries, so the candidate counts as the conflict whenever it was in the batch.

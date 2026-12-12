@@ -19,17 +19,61 @@ public sealed class UniqueSaveTests(DataTestDb testDb)
         await using var connection = new SqliteConnection("Data Source=:memory:");
         await using var context = await OpenSqliteAsync(connection);
         await using var transaction = await context.Database.BeginTransactionAsync();
-        context.Add(Item("taken"));
-        Assert.True(await context.TrySaveChangesUniqueAsync());
+        var first = Item("taken");
+        context.Add(first);
+        Assert.True(await context.TrySaveChangesUniqueAsync(first));
 
         var duplicate = Item("taken");
         context.Add(duplicate);
-        Assert.False(await context.TrySaveChangesUniqueAsync());
+        Assert.False(await context.TrySaveChangesUniqueAsync(duplicate));
         Assert.Equal(EntityState.Detached, context.Entry(duplicate).State);
 
-        context.Add(Item("free"));
-        Assert.True(await context.TrySaveChangesUniqueAsync());
+        var free = Item("free");
+        context.Add(free);
+        Assert.True(await context.TrySaveChangesUniqueAsync(free));
         await transaction.CommitAsync();
+        Assert.Equal(["free", "taken"], await context.Items.Select(item => item.Key).OrderBy(key => key).ToListAsync());
+    }
+
+    [Fact]
+    public async Task SqliteConflictOfTheCandidate_KeepsOtherPendingInserts()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await using var context = await OpenSqliteAsync(connection);
+        await using var transaction = await context.Database.BeginTransactionAsync();
+        context.Add(Item("taken"));
+        await context.SaveChangesAsync();
+        var other = Item("other");
+        var candidate = Item("taken");
+        context.Add(other);
+        context.Add(candidate);
+
+        Assert.False(await context.TrySaveChangesUniqueAsync(candidate));
+        Assert.Equal(EntityState.Detached, context.Entry(candidate).State);
+        Assert.Equal(EntityState.Added, context.Entry(other).State);
+        await context.SaveChangesAsync();
+
+        Assert.Equal(["other", "taken"], await context.Items.Select(item => item.Key).OrderBy(key => key).ToListAsync());
+    }
+
+    [Fact]
+    public async Task SqliteConflictOfAnotherEntity_ThrowsAndKeepsTheTransactionUsable()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await using var context = await OpenSqliteAsync(connection);
+        await using var transaction = await context.Database.BeginTransactionAsync();
+        context.Add(Item("taken"));
+        await context.SaveChangesAsync();
+        var duplicate = Item("taken");
+        context.Add(duplicate);
+        var candidate = Item("free");
+        context.Add(candidate);
+
+        await Assert.ThrowsAsync<DbUpdateException>(() => context.TrySaveChangesUniqueAsync(candidate));
+
+        Assert.Equal(EntityState.Added, context.Entry(duplicate).State);
+        context.Entry(duplicate).State = EntityState.Detached;
+        await context.SaveChangesAsync();
         Assert.Equal(["free", "taken"], await context.Items.Select(item => item.Key).OrderBy(key => key).ToListAsync());
     }
 
@@ -57,7 +101,7 @@ public sealed class UniqueSaveTests(DataTestDb testDb)
         await using var connection = new SqliteConnection("Data Source=:memory:");
         await using var context = await OpenSqliteAsync(connection);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => context.TrySaveChangesUniqueAsync());
+        await Assert.ThrowsAsync<InvalidOperationException>(() => context.TrySaveChangesUniqueAsync(Item("untracked")));
     }
 
     [Fact]
@@ -68,12 +112,72 @@ public sealed class UniqueSaveTests(DataTestDb testDb)
         context.Add(Item("taken"));
         await context.SaveChangesAsync();
 
+        var candidate = Item("taken");
+        context.Add(candidate);
+        Assert.False(await context.TrySaveChangesUniqueAsync(candidate, KeyConstraint));
+
+        var other = Item("taken");
+        context.Add(other);
+        await Assert.ThrowsAsync<DbUpdateException>(() => context.TrySaveChangesUniqueAsync(other, "ix_other"));
+    }
+
+#pragma warning disable CS0618 // the next tests exercise the obsolete overload without a candidate
+    [Fact]
+    public async Task LegacyOverload_DetachesTheOnlyPendingInsertTheViolationNames()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await using var context = await OpenSqliteAsync(connection);
+        await using var transaction = await context.Database.BeginTransactionAsync();
         context.Add(Item("taken"));
+        Assert.True(await context.TrySaveChangesUniqueAsync());
+
+        var duplicate = Item("taken");
+        context.Add(duplicate);
+        Assert.False(await context.TrySaveChangesUniqueAsync());
+        Assert.Equal(EntityState.Detached, context.Entry(duplicate).State);
+
+        context.Add(Item("free"));
+        Assert.True(await context.TrySaveChangesUniqueAsync());
+        await transaction.CommitAsync();
+        Assert.Equal(["free", "taken"], await context.Items.Select(item => item.Key).OrderBy(key => key).ToListAsync());
+    }
+
+    [Fact]
+    public async Task LegacyOverload_ShouldRethrowAndKeepEveryPendingInsert_WhenTheViolationNamesSeveral()
+    {
+        await using var context = await OpenPostgresAsync();
+        await using var transaction = await context.Database.BeginTransactionAsync();
+        context.Add(Item("taken"));
+        await context.SaveChangesAsync();
+        var innocent = Item("other");
+        var duplicate = Item("taken");
+        context.Add(innocent);
+        context.Add(duplicate);
+
+        await Assert.ThrowsAsync<DbUpdateException>(() => context.TrySaveChangesUniqueAsync(KeyConstraint));
+
+        Assert.Equal(EntityState.Added, context.Entry(innocent).State);
+        Assert.Equal(EntityState.Added, context.Entry(duplicate).State);
+        context.Entry(duplicate).State = EntityState.Detached;
+        await context.SaveChangesAsync();
+        Assert.Equal(["other", "taken"], await context.Items.Select(item => item.Key).OrderBy(key => key).ToListAsync());
+    }
+
+    [Fact]
+    public async Task LegacyOverload_ShouldDetachTheOnlyPendingInsert_OnPostgres()
+    {
+        await using var context = await OpenPostgresAsync();
+        await using var transaction = await context.Database.BeginTransactionAsync();
+        context.Add(Item("taken"));
+        await context.SaveChangesAsync();
+        var duplicate = Item("taken");
+        context.Add(duplicate);
+
         Assert.False(await context.TrySaveChangesUniqueAsync(KeyConstraint));
 
-        context.Add(Item("taken"));
-        await Assert.ThrowsAsync<DbUpdateException>(() => context.TrySaveChangesUniqueAsync("ix_other"));
+        Assert.Equal(EntityState.Detached, context.Entry(duplicate).State);
     }
+#pragma warning restore CS0618
 
     private static KeyedItem Item(string key) => new() { Id = Guid.NewGuid(), Key = key };
 
