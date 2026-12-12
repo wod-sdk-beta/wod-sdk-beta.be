@@ -63,10 +63,15 @@ public sealed class SoftDeleteInterceptor : SaveChangesInterceptor
             if (actorId is not null && entry.Entity is IDeletedActorAuditable<Guid> deletedBy)
                 deletedBy.DeletedBy = actorId.Value;
 
-            // EF marks the aggregate's owned types Deleted alongside the parent; keep them Modified so their columns persist.
+            // EF marks the aggregate's owned types Deleted alongside the parent; keep them Modified so their rows persist.
             foreach (var reference in entry.References)
                 if (reference.TargetEntry is { State: EntityState.Deleted } owned && owned.Metadata.IsOwned())
                     owned.State = EntityState.Modified;
+
+            foreach (var collection in entry.Collections.Where(collection => collection.Metadata.TargetEntityType.IsOwned()))
+                foreach (var item in collection.CurrentValue?.Cast<object>() ?? [])
+                    if (context.Entry(item) is { State: EntityState.Deleted } ownedItem)
+                        ownedItem.State = EntityState.Modified;
         }
     }
 
