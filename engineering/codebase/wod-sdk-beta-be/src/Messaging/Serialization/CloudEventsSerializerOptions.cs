@@ -28,12 +28,12 @@ public sealed record CloudEventsSerializerOptions
     public JsonSerializerOptions? Json { get; set; }
 
     /// <summary>
-    /// Produces the CloudEvents <c>id</c> from the body; null generates a fresh GUID per serialize.
+    /// Produces the CloudEvents <c>id</c> from the body; null uses the envelope's message id.
     /// </summary>
     /// <remarks>
     ///   - point at a business key on the body when the consumer dedups on <c>source</c>+<c>id</c>
-    ///   - the generated <c>id</c> is unreachable afterwards
-    ///   - the seam carries no <c>MessageId</c>
+    ///   - null on the send path gives <c>id</c> = the envelope's <c>MessageId</c>, the same on every serialization of the event
+    ///   - a serialize with no envelope (<c>Serialize(body, type)</c>) falls back to a fresh GUID
     /// </remarks>
     public Func<object, Type, string>? IdFactory { get; set; }
 
@@ -43,7 +43,7 @@ public sealed record CloudEventsSerializerOptions
     /// <summary>Optional CloudEvents <c>dataschema</c> — a URI identifying the schema the <c>data</c> payload adheres to.</summary>
     public Uri? DataSchema { get; set; }
 
-    /// <summary>Clock for the <c>time</c> attribute; defaults to <see cref="TimeProvider.System"/>.</summary>
+    /// <summary>Clock for the <c>time</c> attribute of a serialize with no envelope; the send path stamps the envelope's creation time instead. Defaults to <see cref="TimeProvider.System"/>.</summary>
     public TimeProvider Clock { get; set; } = TimeProvider.System;
 
     private static Uri DefaultSource { get; } = new(

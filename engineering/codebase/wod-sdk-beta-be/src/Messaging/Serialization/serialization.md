@@ -61,7 +61,7 @@ passed in via the ctor's `MessagePackSerializerOptions`. This is the one spot th
 binary mode puts each attribute in its own `ce-*` transport header, and this seam returns bytes and cannot write
 headers. Attribute mapping: `specversion` = `1.0` · `type` = `IMessageTypeMapper.ToTypeToken(bodyType)` (so
 `MapMessageType<T>("com.acme.orders.placed")` is how a contract gets a reverse-DNS CloudEvents type) · `source` /
-`subject` / `dataschema` from `CloudEventsSerializerOptions` · `time` RFC 3339 UTC · `datacontenttype`
+`subject` / `dataschema` from `CloudEventsSerializerOptions` · `id` = envelope `MessageId` · `time` = envelope `OccurredOnUtc`, RFC 3339 UTC · `datacontenttype`
 `application/json`. Registration needs two lines, because `AddMessageSerializer<T>()` takes no options argument:
 
 ```csharp
@@ -88,12 +88,15 @@ None of these are worked around silently — each is listed with what the impl d
 3. **The seam cannot express a header-carried wire format.** CloudEvents binary mode, and any `content-encoding`
    compression scheme, need to write transport headers alongside the bytes. `Serialize` returns `byte[]` and the
    adapter stamps headers from `ContentType` alone, so binary mode is unimplementable here — hence structured mode.
-4. **`Serialize`/`Deserialize` see the body, never the envelope.** CloudEvents requires `id`, and `id` + `source` is the
-   consumer's dedupe key; `EventEnvelopeModel.MessageId` is unreachable from the seam, so the impl generates a fresh GUID
-   that the SDK never sees again. Inbound `id`/`source`/`time`/`subject` from a non-.NET producer are parsed and
-   dropped for the same reason, and `EventEnvelopeModel.MessageId` instead comes from `wod-message-id`, which a CloudEvents
-   producer never sets. So the two systems deduplicate on different keys. **Partially worked around**:
-   `CloudEventsSerializerOptions.IdFactory` lets a product derive `id` from a business key on the body.
+4. ~~**`Serialize` sees the body, never the envelope.**~~ **Closed for the send path.** `IMessageSerializer.Serialize(body, type, MessageSerializationContext)`
+   (a default interface method that falls back to the two-argument form) hands a serializer the envelope's `MessageId` and `OccurredOnUtc`, both fixed once
+   when the envelope is created (`EventEnvelopeModel.OccurredOnUtc`; the bus stamps it, an outbox restage passes the staged time through
+   `PublishOptions.OccurredOnUtc`, a `with` copy keeps it). `EventEnvelopeModel.ToWireBody` and the claim-check offloader call it, so CloudEvents
+   `id` = `MessageId` (unless `IdFactory` is set) and `time` = the creation time on every serialization of the event: a retry or a restage keeps the
+   `source`+`id` pair an outside consumer deduplicates on. A serialize with no envelope (`Serialize(body, type)`) still mints a fresh GUID and the clock time.
+   Two limits remain. An envelope rebuilt from the wire on the receive side stamps its receipt time, because only `wod-message-id` travels as a header,
+   so a retry that crosses a broker hop keeps the `id` but not the original `time`. Inbound `id`/`source`/`time`/`subject` from a non-.NET producer are
+   still parsed and dropped, and `EventEnvelopeModel.MessageId` comes from `wod-message-id`, which a CloudEvents producer never sets.
 5. **`AddMessageSerializer<T>()` has no options overload.** It is `Replace(ServiceDescriptor.Singleton<IMessageSerializer, T>())`,
    so a serializer needing configuration — CloudEvents `source` is REQUIRED by the spec — has to have its options
    smuggled in through a separate `AddSingleton`. An `AddMessageSerializer<T>(T instance)` / `Func<IServiceProvider, T>`
@@ -111,7 +114,7 @@ None of these are worked around silently — each is listed with what the impl d
 ## Contract
 
 - **Serializer**: `string ContentType` (stamped as the `wod-content-type` wire header, and what the receiver selects on) ·
-  `byte[] Serialize(object, Type)` · `Result<object> Deserialize(ReadOnlySpan<byte>, Type)` — empty or malformed input
+  `byte[] Serialize(object, Type)` · `byte[] Serialize(object, Type, MessageSerializationContext)` (defaults to the former) · `Result<object> Deserialize(ReadOnlySpan<byte>, Type)` — empty or malformed input
   and null decoded bodies return `AppErrorType.SerializationFailed`. A null target type throws `ArgumentNullException`.
   Default = System.Text.Json through `Foundation/Serialization/JsonOptionsConstants`.
 - **Type mapper**: `string ToTypeToken(Type)` returns a registered stable token and throws for incomplete local

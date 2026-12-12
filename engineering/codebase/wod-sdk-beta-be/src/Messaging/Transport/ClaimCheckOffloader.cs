@@ -55,7 +55,8 @@ internal sealed partial class ClaimCheckOffloader(
             return envelope;
 
         // Serialize once — under the threshold these bytes are the wire body, over it they are what gets stored.
-        var body = serializer.Serialize(envelope.Body, envelope.BodyType);
+        var context = new MessageSerializationContext(envelope.MessageId, envelope.OccurredOnUtc);
+        var body = serializer.Serialize(envelope.Body, envelope.BodyType, context);
         if (body.LongLength <= _options.ThresholdBytes)
             return envelope with { RawBody = new ReadOnlyMemory<byte>(body) };
 
@@ -82,7 +83,7 @@ internal sealed partial class ClaimCheckOffloader(
         // Body and BodyType stay the real event, so routing, metrics and observers still describe what was published.
         return envelope with
         {
-            RawBody = new ReadOnlyMemory<byte>(serializer.Serialize(reference, typeof(ClaimCheckReference))),
+            RawBody = new ReadOnlyMemory<byte>(serializer.Serialize(reference, typeof(ClaimCheckReference), context)),
             RawBodyType = typeof(ClaimCheckReference),
             Headers = headers,
         };

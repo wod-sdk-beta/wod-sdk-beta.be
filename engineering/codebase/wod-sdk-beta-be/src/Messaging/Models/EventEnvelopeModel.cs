@@ -12,6 +12,10 @@ public sealed record EventEnvelopeModel
     /// <summary>Stable id — the idempotency / dedupe key for the transport message.</summary>
     public required string MessageId { get; init; }
 
+    /// <summary>When the event was created, fixed once with the envelope; the bus sets it, an outbox restage passes the staged time, and a copy (<c>with</c>) keeps it.</summary>
+    /// <remarks>An envelope rebuilt from the wire on the receive side stamps its receipt time: only <see cref="MessageId"/> travels as a header.</remarks>
+    public DateTimeOffset OccurredOnUtc { get; init; } = DateTimeOffset.UtcNow;
+
     /// <summary>The event payload.</summary>
     public required object Body { get; init; }
 
@@ -68,7 +72,7 @@ public sealed record EventEnvelopeModel
     /// <summary>
     /// The body already serialized, for a send-path transformation that has to decide what goes on the wire before the
     /// adapter does. When set, an adapter puts these bytes on the wire verbatim instead of calling
-    /// <see cref="IMessageSerializer.Serialize"/>; <see langword="null"/> — the default — leaves every adapter
+    /// <see cref="IMessageSerializer.Serialize(object, Type, MessageSerializationContext)"/>; <see langword="null"/> — the default — leaves every adapter
     /// serializing <see cref="Body"/> itself.
     /// </summary>
     /// <remarks>
@@ -108,7 +112,7 @@ public sealed record EventEnvelopeModel
         ArgumentNullException.ThrowIfNull(serializer);
 
         if (RawBody is not { } raw)
-            return serializer.Serialize(Body, BodyType);
+            return serializer.Serialize(Body, BodyType, new MessageSerializationContext(MessageId, OccurredOnUtc));
 
         // Hand back the producer's own array when it owns the whole buffer; copy only a slice of a larger one.
         return MemoryMarshal.TryGetArray(raw, out var segment) && segment.Array is { } array && segment.Offset == 0 && segment.Count == array.Length

@@ -43,7 +43,18 @@ public sealed class CloudEventsMessageSerializer : IMessageSerializer
     public string ContentType => CloudEventsJsonContentType;
 
     /// <inheritdoc />
-    public byte[] Serialize(object body, Type bodyType)
+    /// <remarks>No envelope is known here, so <c>id</c> is a fresh GUID and <c>time</c> the clock now; the send path uses the overload with a context.</remarks>
+    public byte[] Serialize(object body, Type bodyType) => Write(body, bodyType, id: null, time: null);
+
+    /// <inheritdoc />
+    /// <remarks>
+    ///   - <c>id</c> is <see cref="CloudEventsSerializerOptions.IdFactory"/> when set, else the envelope's message id
+    ///   - <c>time</c> is the envelope's creation time, so a retry or a restage of the event repeats both
+    /// </remarks>
+    public byte[] Serialize(object body, Type bodyType, MessageSerializationContext context)
+        => Write(body, bodyType, context.MessageId, context.OccurredOnUtc);
+
+    private byte[] Write(object body, Type bodyType, string? id, DateTimeOffset? time)
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(bodyType);
@@ -53,10 +64,10 @@ public sealed class CloudEventsMessageSerializer : IMessageSerializer
         {
             writer.WriteStartObject();
             writer.WriteString("specversion"u8, SpecVersion);
-            writer.WriteString("id"u8, _options.IdFactory?.Invoke(body, bodyType) ?? Guid.NewGuid().ToString("D"));
+            writer.WriteString("id"u8, _options.IdFactory?.Invoke(body, bodyType) ?? id ?? Guid.NewGuid().ToString("D"));
             writer.WriteString("source"u8, _options.Source.ToString());
             writer.WriteString("type"u8, _typeResolver.ToTypeToken(bodyType));
-            writer.WriteString("time"u8, _options.Clock.GetUtcNow().UtcDateTime.ToString("O", CultureInfo.InvariantCulture));
+            writer.WriteString("time"u8, (time ?? _options.Clock.GetUtcNow()).UtcDateTime.ToString("O", CultureInfo.InvariantCulture));
 
             if (!string.IsNullOrEmpty(_options.Subject))
                 writer.WriteString("subject"u8, _options.Subject);

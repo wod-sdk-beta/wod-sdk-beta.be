@@ -22,6 +22,16 @@ public interface IMessageSerializer
     /// <param name="bodyType">The runtime type of the body.</param>
     byte[] Serialize(object body, Type bodyType);
 
+    /// <summary>Serialize <paramref name="body"/> for one envelope, which fixed its identity once when it was created.</summary>
+    /// <remarks>
+    ///   - a wire format that carries an id and a time in the body (CloudEvents) overrides this and uses <paramref name="context"/>, so a retry or a restage of the same event keeps both
+    ///   - the default ignores <paramref name="context"/>, which is right for a format that carries only the body
+    /// </remarks>
+    /// <param name="body">The event body.</param>
+    /// <param name="bodyType">The runtime type of the body.</param>
+    /// <param name="context">The envelope's message id and creation time.</param>
+    byte[] Serialize(object body, Type bodyType, MessageSerializationContext context) => Serialize(body, bodyType);
+
     /// <summary>Deserialize <paramref name="data"/> into <paramref name="bodyType"/>, or fail with the reason it could not be decoded.</summary>
     /// <remarks>
     ///   - an empty payload, a malformed body and a decode yielding null all fail with <see cref="AppErrorType.SerializationFailed"/>

@@ -32,7 +32,7 @@ internal sealed class TransportEventBus(
         where TEvent : class, IEvent
     {
         ArgumentNullException.ThrowIfNull(@event);
-        return EnqueueAsync(@event, typeof(TEvent).Name, options?.MessageId, options?.CorrelationId, options?.ConversationId, options?.CausationId, options?.ReplyTo, options?.Delay, options?.PartitionKey, options?.Durable, options?.Priority, options?.TimeToLive, options?.Headers, cancellationToken);
+        return EnqueueAsync(@event, typeof(TEvent).Name, options?.MessageId, options?.OccurredOnUtc, options?.CorrelationId, options?.ConversationId, options?.CausationId, options?.ReplyTo, options?.Delay, options?.PartitionKey, options?.Durable, options?.Priority, options?.TimeToLive, options?.Headers, cancellationToken);
     }
 
     public ValueTask SendAsync<TEvent>(string destination, TEvent @event, SendOptions? options = null, CancellationToken cancellationToken = default)
@@ -40,13 +40,14 @@ internal sealed class TransportEventBus(
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(destination);
         ArgumentNullException.ThrowIfNull(@event);
-        return EnqueueAsync(@event, destination, options?.MessageId, options?.CorrelationId, options?.ConversationId, options?.CausationId, options?.ReplyTo, options?.Delay, options?.PartitionKey, options?.Durable, options?.Priority, options?.TimeToLive, options?.Headers, cancellationToken);
+        return EnqueueAsync(@event, destination, options?.MessageId, options?.OccurredOnUtc, options?.CorrelationId, options?.ConversationId, options?.CausationId, options?.ReplyTo, options?.Delay, options?.PartitionKey, options?.Durable, options?.Priority, options?.TimeToLive, options?.Headers, cancellationToken);
     }
 
     private async ValueTask EnqueueAsync<TEvent>(
         TEvent @event,
         string destination,
         string? messageId,
+        DateTimeOffset? occurredOnUtc,
         string? correlationId,
         string? conversationId,
         string? causationId,
@@ -75,6 +76,7 @@ internal sealed class TransportEventBus(
         var envelope = new EventEnvelopeModel
         {
             MessageId = id,
+            OccurredOnUtc = occurredOnUtc ?? now,
             Body = @event,
             BodyType = typeof(TEvent),
             Destination = destination,

@@ -89,7 +89,7 @@ internal sealed partial class OutboxDispatcher<TContext>(
                 // Re-root the publish in the producer's trace — the bus stamps traceparent from the ambient Activity.
                 using (OutboxDispatchHeaderMapper.StartTraceContinuation(staged))
                 {
-                    await publisher.PublishAsync(eventType, @event, OutboxDispatchHeaderMapper.ToPublishOptions(staged, row.Id), cancellationToken);
+                    await publisher.PublishAsync(eventType, @event, OutboxDispatchHeaderMapper.ToPublishOptions(staged, row.Id, row.OccurredOnUtc), cancellationToken);
                 }
 
                 row.ProcessedOnUtc = timeProvider.GetUtcNow();

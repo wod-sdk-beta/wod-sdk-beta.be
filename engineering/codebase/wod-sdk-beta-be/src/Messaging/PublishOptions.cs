@@ -13,6 +13,9 @@ public sealed record PublishOptions
     /// <summary>Explicit message id (idempotency key). Generated when null.</summary>
     public string? MessageId { get; set; }
 
+    /// <summary>When the event was created, for a restage of an event that already happened (the outbox passes its staged time); the bus clock when null.</summary>
+    public DateTimeOffset? OccurredOnUtc { get; set; }
+
     /// <summary>Correlation id for the business flow.</summary>
     public string? CorrelationId { get; set; }
 

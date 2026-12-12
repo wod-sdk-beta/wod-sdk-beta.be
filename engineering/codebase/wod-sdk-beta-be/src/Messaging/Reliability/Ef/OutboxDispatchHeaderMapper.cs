@@ -46,7 +46,8 @@ internal static class OutboxDispatchHeaderMapper
     /// </summary>
     /// <param name="staged">Headers read back from the row.</param>
     /// <param name="rowId">The row id — the transport message id when the row stages no explicit one, so a redelivery after a crash reuses the id the consumer's inbox deduplicates on.</param>
-    public static PublishOptions ToPublishOptions(IReadOnlyDictionary<string, string> staged, Guid rowId)
+    /// <param name="occurredOnUtc">When the row was staged, so a dispatch retry keeps the creation time of the event; null leaves the bus clock to stamp it.</param>
+    public static PublishOptions ToPublishOptions(IReadOnlyDictionary<string, string> staged, Guid rowId, DateTimeOffset? occurredOnUtc = null)
     {
         Dictionary<string, string>? headers = null;
         foreach (var (key, value) in staged)
@@ -61,6 +62,7 @@ internal static class OutboxDispatchHeaderMapper
         return new PublishOptions
         {
             MessageId = Lift(staged, MessageHeaderConstants.MessageId) ?? rowId.ToString("N"),
+            OccurredOnUtc = occurredOnUtc,
             ReplyTo = Lift(staged, MessageHeaderConstants.ReplyTo),
             ConversationId = Lift(staged, MessageHeaderConstants.ConversationId),
             PartitionKey = Lift(staged, MessageHeaderConstants.PartitionKey),
