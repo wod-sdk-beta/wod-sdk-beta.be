@@ -1,9 +1,11 @@
+using System.Text.Json.Serialization;
 using WoD.Sdk.Beta.Be.Foundation.Errors;
 
 namespace WoD.Sdk.Beta.Be.Mediator.Result;
 
 /// <summary>Represents the outcome of an application operation — a typed success or an <see cref="AppError"/> failure, each with optional context.</summary>
 /// <typeparam name="TSuccess">The success payload type.</typeparam>
+[JsonConverter(typeof(AppResultJsonConverterFactory))]
 public abstract record AppResult<TSuccess> : WoD.Sdk.Beta.Be.Foundation.Results.IResult where TSuccess : notnull
 {
     private AppResult()
@@ -32,6 +34,7 @@ public abstract record AppResult<TSuccess> : WoD.Sdk.Beta.Be.Foundation.Results.
     }
 
     /// <summary>Represents a successful operation carrying its data and optional context.</summary>
+    [JsonConverter(typeof(AppResultJsonConverterFactory))]
     public sealed record Success : AppResult<TSuccess>
     {
         /// <summary>Gets the typed success payload.</summary>
@@ -42,6 +45,7 @@ public abstract record AppResult<TSuccess> : WoD.Sdk.Beta.Be.Foundation.Results.
     }
 
     /// <summary>Represents a failed operation carrying its error and optional context.</summary>
+    [JsonConverter(typeof(AppResultJsonConverterFactory))]
     public sealed record Failure : AppResult<TSuccess>
     {
         /// <summary>Gets the error describing the failure.</summary>

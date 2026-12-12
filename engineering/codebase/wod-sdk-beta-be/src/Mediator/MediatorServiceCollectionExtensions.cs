@@ -1,6 +1,7 @@
 using System.Reflection;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 using WoD.Sdk.Beta.Be.Mediator.ExceptionHandling;
 
 namespace WoD.Sdk.Beta.Be.Mediator;
@@ -29,12 +30,14 @@ public static class MediatorServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(assemblies);
 
-        var options = new MediatorOptions();
-        configure?.Invoke(options);
+        // Options and wiring are registered once per container; a later call's configure runs after an earlier one.
+        var optionsBuilder = services.AddOptions<MediatorOptions>();
+        if (configure is not null)
+            optionsBuilder.Configure(configure);
+        services.TryAddSingleton(sp => sp.GetRequiredService<IOptions<MediatorOptions>>().Value);
 
-        // First registration is outermost, so the converter wraps every behavior an app adds afterwards.
-        if (options.ExceptionToResult)
-            services.AddMediatorExceptionMappingInterceptor();
+        // First registration is outermost, so the converter wraps every behavior an app adds afterwards; it passes through when the option is off.
+        services.AddMediatorExceptionMappingInterceptor();
 
         services.TryAddTransient<IMediator, Mediator>();
         services.TryAddTransient<ISender>(sp => sp.GetRequiredService<IMediator>());
@@ -63,13 +66,13 @@ public static class MediatorServiceCollectionExtensions
                 var def = iface.GetGenericTypeDefinition();
                 if (Array.IndexOf(openHandlerTypes, def) >= 0)
                 {
-                    services.AddTransient(iface, type);
+                    services.TryAddEnumerable(ServiceDescriptor.Transient(iface, type));
                 }
             }
         }
     }
 
-    /// <summary>Registers an open-generic pipeline behavior. Multiple registrations stack in registration order.</summary>
+    /// <summary>Registers an open-generic pipeline behavior. Distinct behaviors stack in registration order; registering the same behavior again is a no-op.</summary>
     /// <param name="services">The service collection to configure.</param>
     /// <param name="openGenericBehavior">The open-generic behavior type to register (e.g. <c>typeof(LoggingInterceptor&lt;,&gt;)</c>).</param>
     public static IServiceCollection AddMediatorInterceptor(this IServiceCollection services, Type openGenericBehavior)
@@ -80,7 +83,7 @@ public static class MediatorServiceCollectionExtensions
         if (!openGenericBehavior.IsGenericTypeDefinition)
             throw new ArgumentException("Behavior must be an open generic type (e.g. typeof(LoggingInterceptor<,>))", nameof(openGenericBehavior));
 
-        services.AddTransient(typeof(IRequestInterceptor<,>), openGenericBehavior);
+        services.TryAddEnumerable(ServiceDescriptor.Transient(typeof(IRequestInterceptor<,>), openGenericBehavior));
         return services;
     }
 }

@@ -9,8 +9,9 @@ namespace WoD.Sdk.Beta.Be.Mediator.ExceptionHandling;
 /// <typeparam name="TRequest">The request type.</typeparam>
 /// <typeparam name="TResponse">The response type (an <c>AppResult&lt;TSuccess&gt;</c> for the conversion to apply).</typeparam>
 /// <param name="observer">Records the failure for logging and metrics.</param>
+/// <param name="options">Optional switch; with <see cref="MediatorOptions.ExceptionToResult"/> off the exception propagates. Null keeps it on.</param>
 /// <param name="exceptionMapper">Translates the caught exception into an <see cref="AppError"/> (unwrapping <see cref="AppException"/>, applying registered rules, else <c>Unexpected</c>).</param>
-public sealed class ExceptionMappingInterceptor<TRequest, TResponse>(ErrorRecordingService observer, IExceptionMapper exceptionMapper)
+public sealed class ExceptionMappingInterceptor<TRequest, TResponse>(ErrorRecordingService observer, IExceptionMapper exceptionMapper, MediatorOptions? options = null)
     : IRequestInterceptor<TRequest, TResponse>
     where TRequest : notnull
 {
@@ -18,6 +19,11 @@ public sealed class ExceptionMappingInterceptor<TRequest, TResponse>(ErrorRecord
     public async ValueTask<TResponse> HandleAsync(TRequest request, RequestHandlerDelegate<TResponse> nextStep, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(nextStep);
+
+        if (options is { ExceptionToResult: false })
+        {
+            return await nextStep().ConfigureAwait(false);
+        }
 
         try
         {

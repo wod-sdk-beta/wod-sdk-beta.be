@@ -12,9 +12,15 @@ public static partial class IdempotencyBehaviorServiceCollectionExtensions
 {
     /// <summary>Register idempotency pipeline behavior with the in-memory store (single-instance).</summary>
     /// <param name="services">The service collection to configure.</param>
-    public static IServiceCollection AddMediatorDeduplicatingInterceptor(this IServiceCollection services)
+    /// <param name="configure">Optional replay lifetime and in-memory lease.</param>
+    public static IServiceCollection AddMediatorDeduplicatingInterceptor(this IServiceCollection services, Action<IdempotencyOptions>? configure = null)
     {
         ArgumentNullException.ThrowIfNull(services);
+        services.AddValidatedOptions(
+            configure,
+            builder => builder
+                .Validate(o => o.Ttl > TimeSpan.Zero, "IdempotencyOptions.Ttl must be positive.")
+                .Validate(o => o.PendingLease > TimeSpan.Zero, "IdempotencyOptions.PendingLease must be positive."));
         services.AddMemoryCache();
         services.TryAddSingleton<IIdempotencyRepository, InMemoryIdempotencyRepository>();
         return services.AddMediatorInterceptor(typeof(DeduplicatingInterceptor<,>));

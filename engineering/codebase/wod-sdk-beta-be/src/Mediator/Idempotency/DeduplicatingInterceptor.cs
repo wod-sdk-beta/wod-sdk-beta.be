@@ -13,15 +13,16 @@ namespace WoD.Sdk.Beta.Be.Mediator.Idempotency;
 /// <param name="session">An optional transaction owner delaying cached success until commit.</param>
 /// <param name="tenant">Optional server-owned tenant context.</param>
 /// <param name="currentUser">Optional server-owned principal context.</param>
+/// <param name="options">Optional replay lifetime; null keeps the defaults.</param>
 public sealed class DeduplicatingInterceptor<TRequest, TResponse>(
     IIdempotencyRepository store,
     IDataSession? session = null,
     ITenantContext? tenant = null,
-    ICurrentUserService? currentUser = null) : IRequestInterceptor<TRequest, TResponse>
+    ICurrentUserService? currentUser = null,
+    IdempotencyOptions? options = null) : IRequestInterceptor<TRequest, TResponse>
     where TRequest : notnull
 {
-    /// <summary>Gets or sets the replay lifetime for this closed request contract. Defaults to one day.</summary>
-    public static TimeSpan Ttl { get; set; } = TimeSpan.FromDays(1);
+    private readonly TimeSpan _ttl = options?.Ttl ?? new IdempotencyOptions().Ttl;
 
     /// <inheritdoc />
     public async ValueTask<TResponse> HandleAsync(
@@ -38,7 +39,7 @@ public sealed class DeduplicatingInterceptor<TRequest, TResponse>(
         ArgumentException.ThrowIfNullOrWhiteSpace(idempotent.IdempotencyKey);
         string key = JsonSerializer.Serialize(new[]
         {
-            typeof(TRequest).AssemblyQualifiedName,
+            typeof(TRequest).FullName ?? typeof(TRequest).Name,
             tenant?.TenantId,
             currentUser?.Kind.ToString(),
             currentUser?.Id?.ToString(),
@@ -71,14 +72,14 @@ public sealed class DeduplicatingInterceptor<TRequest, TResponse>(
             {
                 session.OnRolledBack(_ => new ValueTask(store.ReleaseAsync(key, ownership, CancellationToken.None)));
                 await session.OnCommittedAsync(token =>
-                    new ValueTask(store.StoreAsync(key, ownership, response, Ttl, token))).ConfigureAwait(false);
+                    new ValueTask(store.StoreAsync(key, ownership, response, _ttl, token))).ConfigureAwait(false);
                 deferred = true;
             }
             else
             {
                 // A completed effect retains ownership if replay publication fails; retrying it could duplicate the effect.
                 deferred = true;
-                await store.StoreAsync(key, ownership, response, Ttl, CancellationToken.None).ConfigureAwait(false);
+                await store.StoreAsync(key, ownership, response, _ttl, CancellationToken.None).ConfigureAwait(false);
             }
             return response;
         }

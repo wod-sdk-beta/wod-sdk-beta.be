@@ -41,6 +41,11 @@ public sealed record GetCodeQuery(Guid Id) : IQuery<AppResult<GetCodeResult.Succ
 
 See [Mediator.spec.md](./Mediator.spec.md) for the full surface and patterns.
 
+## Registration
+
+`AddMediator` is safe to repeat: handlers and interceptors register once per type, `MediatorOptions` once per container,
+and a later call's `configure` runs after an earlier one. `ExceptionToResult = false` makes the always-registered
+exception interceptor pass through, so a module's opt-out survives the service's own `AddMediator`.
 ## See also
 
 - [Standard](./Mediator.standard.md) · [Spec](./Mediator.spec.md)

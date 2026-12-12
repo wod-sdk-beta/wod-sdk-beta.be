@@ -3,8 +3,11 @@ using AwesomeAssertions;
 using Microsoft.Data.Sqlite;
 using WoD.Sdk.Beta.Be.Data.Dapper;
 using WoD.Sdk.Beta.Be.Foundation.Errors;
+using WoD.Sdk.Beta.Be.Foundation.Results;
 using WoD.Sdk.Beta.Be.Mediator.Idempotency;
+using WoD.Sdk.Beta.Be.Mediator.Result;
 using Xunit;
+using PlainResult = WoD.Sdk.Beta.Be.Foundation.Results.Result;
 
 namespace WoD.Sdk.Beta.Be.Mediator.Tests.Behaviors;
 
@@ -100,6 +103,30 @@ public sealed class SqlIdempotencyRepositoryTests : IAsyncLifetime
         var other = () => _hostB.TryAcquireAsync("order-5", typeof(string), default);
 
         (await other.Should().ThrowAsync<AppException>()).WithMessage("*another response contract*");
+    }
+
+    [Fact]
+    public async Task ResultCarriers_ShouldReplayAsTheirDeclaredType()
+    {
+        var receipt = new Receipt { Number = 7, Total = 3m };
+
+        var plain = await ReplayAsync("result-plain", PlainResult.Ok());
+        var valued = await ReplayAsync("result-valued", Result<Receipt>.Ok(receipt));
+        var app = await ReplayAsync("result-app", AppResult<Receipt>.Ok(receipt));
+
+        plain.IsSuccess.Should().BeTrue();
+        valued.Should().BeOfType<Result<Receipt>.Success>().Which.Value.Should().Be(receipt);
+        app.Should().BeOfType<AppResult<Receipt>.Success>().Which.Data.Should().Be(receipt);
+    }
+
+    private async Task<T> ReplayAsync<T>(string key, T response)
+        where T : class
+    {
+        var first = await _hostA.TryAcquireAsync(key, typeof(T), default);
+        await _hostA.StoreAsync(key, first.Ownership, response, TimeSpan.FromHours(1), default);
+        var replay = await _hostB.TryAcquireAsync(key, typeof(T), default);
+        replay.Acquired.Should().BeFalse();
+        return replay.CachedResponse.Should().BeAssignableTo<T>().Subject;
     }
 
     private SqlIdempotencyRepository Create() => new(new SqliteConnectionFactory(_connectionString), new SqlIdempotencyOptions(), _clock);

@@ -1,8 +1,10 @@
+using System.Text.Json.Serialization;
 using WoD.Sdk.Beta.Be.Foundation.Errors;
 
 namespace WoD.Sdk.Beta.Be.Foundation.Results;
 
 /// <summary>Represents the outcome of an operation that returns no value.</summary>
+[JsonConverter(typeof(ResultJsonConverterFactory))]
 public abstract record Result : IResult
 {
     private Result()
@@ -13,9 +15,11 @@ public abstract record Result : IResult
     public bool IsSuccess => this is Success;
 
     /// <summary>Represents a successful operation.</summary>
+    [JsonConverter(typeof(ResultJsonConverterFactory))]
     public sealed record Success : Result;
 
     /// <summary>Represents a failed operation carrying its error.</summary>
+    [JsonConverter(typeof(ResultJsonConverterFactory))]
     public sealed record Failure : Result
     {
         /// <summary>Gets the error describing the failure.</summary>
@@ -65,6 +69,7 @@ public abstract record Result : IResult
 
 /// <summary>Represents the outcome of an operation that returns a <typeparamref name="T"/> value.</summary>
 /// <typeparam name="T">The success value type.</typeparam>
+[JsonConverter(typeof(ResultJsonConverterFactory))]
 public abstract record Result<T> : IResult where T : notnull
 {
     private Result()
@@ -75,6 +80,7 @@ public abstract record Result<T> : IResult where T : notnull
     public bool IsSuccess => this is Success;
 
     /// <summary>Represents a successful operation carrying its value.</summary>
+    [JsonConverter(typeof(ResultJsonConverterFactory))]
     public sealed record Success : Result<T>
     {
         /// <summary>Gets the value produced by the operation.</summary>
@@ -82,6 +88,7 @@ public abstract record Result<T> : IResult where T : notnull
     }
 
     /// <summary>Represents a failed operation carrying its error.</summary>
+    [JsonConverter(typeof(ResultJsonConverterFactory))]
     public sealed record Failure : Result<T>
     {
         /// <summary>Gets the error describing the failure.</summary>

@@ -15,8 +15,9 @@ The interceptor partitions keys by request type, server-owned tenant and princip
 The caller supplies a stable operation key. Reusing it for a different payload still replays the
 first response: payload fingerprinting is not provided.
 
-Successful responses, including null references, replay for `DeduplicatingInterceptor<,>.Ttl`
-(one day by default). Every SDK result carrier implements `IResult`; failures and exceptions
+Successful responses, including null references, replay for `IdempotencyOptions.Ttl` (one day by default; set it with
+`AddMediatorDeduplicatingInterceptor(o => o.Ttl = …)`). The key names the request type by `FullName`, so a deploy that
+bumps the assembly version keeps its keys. Every SDK result carrier implements `IResult`; failures and exceptions
 release ownership. Custom failure carriers must implement `IResult` too.
 Caller cancellation after a successful handler does not cancel replay publication.
 
@@ -36,7 +37,8 @@ Rollback releases ownership; nested completion waits for the root. A failed resu
 If commit outcome is uncertain, or storing a successful replay fails, retain the reservation.
 Automatically releasing it would permit repeating an effect that may already have happened.
 The caller receives a conflict on retry until the owner is reconciled or this process ends.
-The in-memory implementation has no reservation expiry or administrative reconciliation API.
+The in-memory implementation expires a reservation after `IdempotencyOptions.PendingLease` (5 minutes), so a lost
+callback cannot answer 409 until restart; it has no administrative reconciliation API.
 
 ## Durable repository
 
@@ -48,7 +50,8 @@ services.AddSqlIdempotencyRepository(o => o.PendingLease = TimeSpan.FromMinutes(
 
 - `SqlIdempotencyRepository` keeps records in one table on PostgreSQL or SQLite through the autonomous
   `IDbConnectionFactory`, outside the request transaction: every host sees an acquisition at once.
-- Keys are stored as SHA-256 digests; responses as JSON of their runtime type, read back as the declared response type.
+- Keys are stored as SHA-256 digests; responses as JSON, read back as the declared response type. `Result`, `Result<T>` and `AppResult<T>` serialize as
+  `{kind, value|data|error}` and round-trip as their declared type (an `AppResult` context is not stored).
 - An in-progress key holds a lease (`PendingLease`, 5 minutes); after it lapses another host may take the key over,
   and the late owner's store fails. Choose a lease longer than the slowest handler.
 - Schema: run `CreateTableSql` in a migration, or `EnsureTableAsync()` in development and tests.
