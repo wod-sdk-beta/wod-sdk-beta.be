@@ -22,7 +22,7 @@ public static class WordServiceCollectionExtensions
             WordOptions.SectionName,
             configure,
             builder => builder
-                .Validate(o => o.MaxInputBytes > 0 && o.MaxCharactersPerPart > 0, "WordOptions limits must be positive.")
+                .Validate(o => o.MaxInputBytes > 0 && o.MaxCharactersPerPart > 0 && o.MaxParts > 0 && o.MaxUncompressedBytes > 0, "WordOptions limits must be positive.")
                 .Validate(o => o.FontSizePoints is > 0 and <= 400, "WordOptions.FontSizePoints must be between 0 and 400."));
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<IWordService, OpenXmlWordService>();

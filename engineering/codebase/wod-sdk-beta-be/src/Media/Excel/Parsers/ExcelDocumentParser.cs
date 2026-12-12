@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using ClosedXML.Attributes;
 using ClosedXML.Excel;
+using Microsoft.Extensions.Options;
 using WoD.Sdk.Beta.Be.Media.Tabular;
 using WoD.Sdk.Beta.Be.Media.Tabular.Parsers;
 
@@ -11,9 +12,11 @@ namespace WoD.Sdk.Beta.Be.Media.Excel.Parsers;
 /// <summary>
 /// Parses XLSX worksheets into header-mapped records through ClosedXML. Headers match the <c>XLColumn</c> header the
 /// exporter writes, else the property name ignoring case, spaces, underscores and dashes; unmatched columns are skipped,
-/// blank rows too. Numbers, booleans, dates, enums and GUIDs convert from typed cells or invariant text.
+/// blank rows too. Numbers, booleans, dates, enums and GUIDs convert from typed cells or invariant text. A file over the
+/// <see cref="TabularOptions"/> limits, or one that is not a workbook, is a <see cref="TabularRowException"/>.
 /// </summary>
-public sealed class ExcelDocumentParser : IExcelParser, ITabularParser
+/// <param name="options">Input limits; <c>Media:Tabular</c> reloads live.</param>
+public sealed class ExcelDocumentParser(IOptionsMonitor<TabularOptions> options) : IExcelParser, ITabularParser
 {
     /// <inheritdoc />
     public TabularFormat Format => TabularFormat.Xlsx;
@@ -26,14 +29,24 @@ public sealed class ExcelDocumentParser : IExcelParser, ITabularParser
     public async IAsyncEnumerable<T> ReadAsync<T>(Stream source, string? worksheet = null, [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(source);
-        using var buffer = new MemoryStream();
-        await source.CopyToAsync(buffer, cancellationToken);
-        buffer.Position = 0;
+        var limits = options.CurrentValue;
+        using var buffer = await TabularInput.BufferAsync(source, limits.MaxInputBytes, cancellationToken);
+        TabularInput.CheckPackage(buffer, limits);
+        using var workbook = Open(buffer);
+        IXLWorksheet? sheet;
+        if (worksheet is null)
+            sheet = workbook.Worksheets.FirstOrDefault();
+        else
+            workbook.Worksheets.TryGetWorksheet(worksheet, out sheet);
 
-        using var workbook = new XLWorkbook(buffer);
-        var sheet = worksheet is null ? workbook.Worksheets.First() : workbook.Worksheet(worksheet);
+        if (sheet is null)
+            throw new TabularRowException("tabular_worksheet_missing", worksheet is null ? "The workbook has no worksheet." : $"The workbook has no worksheet named '{worksheet}'.");
         if (sheet.RangeUsed() is not { } range)
             yield break;
+        if (range.RowCount() > limits.MaxRows)
+            throw TabularInput.TooLarge($"The worksheet holds {range.RowCount()} rows, over the {limits.MaxRows}-row limit.");
+        if (range.ColumnCount() > limits.MaxColumns)
+            throw TabularInput.TooLarge($"The worksheet holds {range.ColumnCount()} columns, over the {limits.MaxColumns}-column limit.");
 
         var columns = Columns<T>(range.FirstRow());
         foreach (var row in range.RowsUsed().Skip(1))
@@ -45,11 +58,25 @@ public sealed class ExcelDocumentParser : IExcelParser, ITabularParser
                 var cell = row.Cell(index);
                 if (cell.IsEmpty())
                     continue;
+                if (cell.Value.IsText && cell.Value.GetText().Length > limits.MaxFieldLength)
+                    throw TabularInput.TooLarge($"Row {row.RowNumber()}, column '{header}': the text is over the {limits.MaxFieldLength}-character limit.");
 
                 property.SetValue(record, Convert(cell, property.PropertyType, row.RowNumber(), header));
             }
 
             yield return record;
+        }
+    }
+
+    private static XLWorkbook Open(Stream package)
+    {
+        try
+        {
+            return new XLWorkbook(package);
+        }
+        catch (Exception exception) when (exception is not (OperationCanceledException or OutOfMemoryException or TabularRowException))
+        {
+            throw new TabularRowException("tabular_unreadable", "The file is not a workbook this library can read.", exception);
         }
     }
 

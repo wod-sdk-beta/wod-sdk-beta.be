@@ -13,6 +13,12 @@ public sealed record WordOptions
     /// <summary>Gets or sets the most characters one document part may hold, a guard against XML bombs. Default 32 million.</summary>
     public long MaxCharactersPerPart { get; set; } = 32_000_000;
 
+    /// <summary>Gets or sets the most parts (zip entries) a DOCX package may hold. Default 1000.</summary>
+    public int MaxParts { get; set; } = 1000;
+
+    /// <summary>Gets or sets the most bytes a DOCX package may expand to, counted as it is decompressed. Default 200 MB.</summary>
+    public long MaxUncompressedBytes { get; set; } = 200L * 1024 * 1024;
+
     /// <summary>Gets or sets the body font of built documents. Default Calibri.</summary>
     public string FontFamily { get; set; } = "Calibri";
 

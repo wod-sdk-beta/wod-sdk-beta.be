@@ -76,3 +76,22 @@ one parser per format, so an upload picks its parser by extension.
 | Worksheet | — | the first, or `ReadAsync<T>(stream, "Sheet")` on `IExcelParser` |
 
 XLSX import buffers the workbook in memory (ClosedXML needs a seekable package) and yields rows lazily from it.
+
+## Import limits
+
+Imports read untrusted files, so both parsers are bounded by `TabularOptions` (code through `AddCsvExport(o => ...)` or
+`AddExcelExport(o => ...)`, then the host section `Media:Tabular`, which reloads live). A refusal is a `TabularRowException`
+with a `Reason`, mapped to a 400 with that `messageKey` by `MediaExceptionMappingRule` (registered by both `Add*Export` calls).
+
+| Option | Default | Bounds |
+|---|---|---|
+| `MaxInputBytes` | 50 MB | The file; CSV counts bytes as it streams, XLSX buffers up to it. |
+| `MaxUncompressedBytes` | 200 MB | An XLSX package, counted as each entry is decompressed (a zip's declared sizes are not trusted). |
+| `MaxZipEntries` | 1000 | Entries in an XLSX package. |
+| `MaxRows` | 500000 | Rows, header included. |
+| `MaxColumns` | 1000 | Columns in a row; CSV counts unquoted delimiters as the text streams, so one huge line is refused before it is parsed. |
+| `MaxFieldLength` | 100000 | Characters in a text cell or CSV field. |
+
+Reasons: `tabular_too_large` (any limit), `tabular_unreadable` (not an XLSX package), `tabular_worksheet_missing`,
+`tabular_csv_invalid` (CsvHelper header, malformed-data and conversion failures, wrapped with their cause), `tabular_row_invalid` (a cell that does not convert).
+The XLSX package check runs synchronously over memory before any workbook is built.

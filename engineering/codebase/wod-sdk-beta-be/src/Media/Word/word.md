@@ -34,5 +34,7 @@ return Results.File(report.Content, report.ContentType, "q3.docx");
 - Built documents use real styles (Heading 1–6, Quote, Code Block, Table Grid) and numbering; they validate
   against the Office 2019 schema. Only http, https and mailto links become hyperlinks; images become their alt text.
 - Refusals raise `WordRejectedException` (`word_unreadable`, `word_too_large`, `word_template_value_missing`),
-  a 400 through the media exception rule. Parts over `MaxCharactersPerPart` are refused as XML bombs.
+  a 400 through the media exception rule. Parts over `MaxCharactersPerPart` are refused as XML bombs, and a package is checked
+  before it is opened: more than `MaxParts` zip entries (1000) or more than `MaxUncompressedBytes` (200 MB, counted as each
+  entry is decompressed, since a zip's declared sizes are not trusted) is `word_too_large`.
 - HTTP: `MapWordToolEndpoints()` — see `../Endpoints/endpoints.md`.

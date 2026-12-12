@@ -5,6 +5,7 @@ using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Wordprocessing;
 using Microsoft.Extensions.Options;
+using WoD.Sdk.Beta.Be.Media.Packages;
 using Pictures = DocumentFormat.OpenXml.Drawing.Pictures;
 
 namespace WoD.Sdk.Beta.Be.Media.Word;
@@ -141,15 +142,19 @@ public sealed class OpenXmlWordService(IOptionsMonitor<WordOptions> options, Tim
         return buffer;
     }
 
-    /// <summary>Opens the buffered package and runs <paramref name="work"/>; anything that is not a Word document is refused.</summary>
+    /// <summary>Checks the buffered package against the part and size limits, opens it and runs <paramref name="work"/>; anything that is not a Word document is refused.</summary>
     private T Read<T>(MemoryStream buffer, bool editable, Func<WordprocessingDocument, T> work)
     {
+        var limits = options.CurrentValue;
         try
         {
+            if (ZipPackageGuard.Refusal(buffer, limits.MaxParts, limits.MaxUncompressedBytes, "document") is { } refusal)
+                throw new WordRejectedException("word_too_large", refusal);
+
             using var document = WordprocessingDocument.Open(buffer, editable, new OpenSettings
             {
                 AutoSave = editable,
-                MaxCharactersInPart = options.CurrentValue.MaxCharactersPerPart,
+                MaxCharactersInPart = limits.MaxCharactersPerPart,
             });
             return work(document);
         }
