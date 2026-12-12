@@ -18,3 +18,9 @@ Idempotency-Key: 7f9c1c1e-…
 - Server errors, exceptions and oversized or streamed responses are not stored, so their retries execute again.
 - Storage is `IIdempotencyRepository`: in-memory by default; `AddSqlIdempotencyRepository()` shares keys across hosts.
 - Requests without the header are untouched; the mediator's `IIdempotent` deduplication is a separate, in-process seam.
+
+## Key and replay
+
+The key covers method, path, query string, tenant and caller; an anonymous caller is scoped by its remote address. A replay
+repeats the status, body and the `Location`, `Content-Location`, `ETag`, `Cache-Control` and `Content-Language` headers
+(cookies are never stored). `HttpIdempotency:Methods` replaces the default POST and PATCH; `Ttl` and `MaxBodyBytes` must be positive.

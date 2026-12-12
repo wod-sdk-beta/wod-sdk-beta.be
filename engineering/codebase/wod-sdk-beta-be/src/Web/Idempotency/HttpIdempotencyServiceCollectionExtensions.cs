@@ -24,7 +24,19 @@ public static class HttpIdempotencyServiceCollectionExtensions
 
         services.AddOptions<HttpIdempotencySettings>()
             .Configure<IServiceProvider>((settings, provider) =>
-                provider.GetService<IConfiguration>()?.GetSection(HttpIdempotencySettings.SectionName).Bind(settings));
+            {
+                var section = provider.GetService<IConfiguration>()?.GetSection(HttpIdempotencySettings.SectionName);
+                if (section is null)
+                    return;
+
+                // Binding appends to a list, so configured methods replace the defaults instead of joining them.
+                if (section.GetSection(nameof(HttpIdempotencySettings.Methods)).GetChildren().Any())
+                    settings.Methods.Clear();
+                section.Bind(settings);
+            })
+            .Validate(settings => settings.Ttl > TimeSpan.Zero, "HttpIdempotency:Ttl must be positive.")
+            .Validate(settings => settings.MaxBodyBytes > 0, "HttpIdempotency:MaxBodyBytes must be positive.")
+            .ValidateOnStart();
         services.AddSingleton<IOptionsChangeTokenSource<HttpIdempotencySettings>>(provider =>
             new ConfigurationChangeTokenSource<HttpIdempotencySettings>(
                 (IConfiguration?)provider.GetService<IConfiguration>()?.GetSection(HttpIdempotencySettings.SectionName)

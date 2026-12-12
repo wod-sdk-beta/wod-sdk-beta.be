@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using WoD.Sdk.Beta.Be.Foundation.Errors;
 using WoD.Sdk.Beta.Be.Mediator.Idempotency;
+using WoD.Sdk.Beta.Be.Tenancy.Core;
 using WoD.Sdk.Beta.Be.Web.Buffering;
 
 namespace WoD.Sdk.Beta.Be.Web.Idempotency;
@@ -12,13 +13,17 @@ namespace WoD.Sdk.Beta.Be.Web.Idempotency;
 /// <summary>
 /// Executes an unsafe request carrying an <c>Idempotency-Key</c> once per key and caller, storing its response through
 /// <see cref="IIdempotencyRepository"/> and replaying it (with <c>Idempotent-Replayed: true</c>) on retries. A retry with
-/// another body answers <c>422</c>; one racing an unfinished original answers <c>409</c>. Server errors, exceptions and
+/// another body answers <c>422</c>; the key covers method, path, query, tenant and caller (an anonymous caller by address);
+/// a replay repeats the status, body and the <c>Location</c>, <c>Content-Location</c>, <c>ETag</c>, <c>Cache-Control</c> and <c>Content-Language</c> headers; one racing an unfinished original answers <c>409</c>. Server errors, exceptions and
 /// oversized or streamed responses are not stored, so their retries execute again. Inert until enabled by configuration.
 /// </summary>
 /// <param name="next">The rest of the pipeline.</param>
 /// <param name="settings">The live <c>HttpIdempotency</c> settings.</param>
 public sealed class HttpIdempotencyMiddleware(RequestDelegate next, IOptionsMonitor<HttpIdempotencySettings> settings)
 {
+    /// <summary>The response headers a replay repeats; cookies and other per-response state stay out.</summary>
+    private static readonly string[] ReplayedResponseHeaders = ["Location", "Content-Location", "ETag", "Cache-Control", "Content-Language"];
+
     /// <summary>The header marking a replayed response.</summary>
     public const string ReplayedHeader = "Idempotent-Replayed";
 
@@ -41,8 +46,11 @@ public sealed class HttpIdempotencyMiddleware(RequestDelegate next, IOptionsMoni
 
         var repository = context.RequestServices.GetRequiredService<IIdempotencyRepository>();
         var fingerprint = await FingerprintAsync(context.Request);
-        var user = context.User.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? context.User.FindFirst("sub")?.Value ?? string.Empty;
-        var key = string.Join('\n', "http", context.Request.Method.ToUpperInvariant(), context.Request.Path.Value, user, header.Trim());
+        // An anonymous caller is scoped by its address, so two clients sending one key never share a stored response.
+        var user = context.User.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? context.User.FindFirst("sub")?.Value
+            ?? $"anonymous:{context.Connection.RemoteIpAddress}";
+        var tenant = context.RequestServices.GetService<ITenantContext>()?.TenantId ?? string.Empty;
+        var key = string.Join('\n', "http", context.Request.Method.ToUpperInvariant(), context.Request.Path.Value, context.Request.QueryString.Value, tenant, user, header.Trim());
 
         var (acquired, cached, ownership) = await repository.TryAcquireAsync(key, typeof(IdempotentHttpResponseModel), context.RequestAborted);
         if (!acquired)
@@ -74,6 +82,7 @@ public sealed class HttpIdempotencyMiddleware(RequestDelegate next, IOptionsMoni
                     ContentType = context.Response.ContentType,
                     Body = buffer.Buffer.ToArray(),
                     Fingerprint = fingerprint,
+                    Headers = CaptureHeaders(context.Response.Headers),
                 };
                 await repository.StoreAsync(key, ownership, response, current.Ttl, CancellationToken.None);
                 stored = true;
@@ -106,8 +115,22 @@ public sealed class HttpIdempotencyMiddleware(RequestDelegate next, IOptionsMoni
         context.Response.StatusCode = stored.StatusCode;
         if (stored.ContentType is not null)
             context.Response.ContentType = stored.ContentType;
+        foreach (var (name, values) in stored.Headers)
+            context.Response.Headers[name] = values;
         context.Response.Headers[ReplayedHeader] = "true";
         await context.Response.Body.WriteAsync(stored.Body, context.RequestAborted);
+    }
+
+    private static Dictionary<string, string[]> CaptureHeaders(IHeaderDictionary headers)
+    {
+        var captured = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
+        foreach (var name in ReplayedResponseHeaders)
+        {
+            if (headers.TryGetValue(name, out var values) && values.Count > 0)
+                captured[name] = values.ToArray()!;
+        }
+
+        return captured;
     }
 
     private static async Task<string> FingerprintAsync(HttpRequest request)
