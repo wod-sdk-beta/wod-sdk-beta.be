@@ -1,3 +1,6 @@
+using System.Text.Json.Serialization;
+using WoD.Sdk.Beta.Be.Foundation.Errors;
+
 namespace WoD.Sdk.Beta.Be.Data.Migrations.Bespoke;
 
 /// <summary>Represents how one verb ended for one set — the entry of the <c>sets</c> array in the <c>migrate-result</c> line.</summary>
@@ -72,4 +75,8 @@ public sealed record MigrateSetResult
 
     /// <summary>Gets the provider's SQLSTATE of a failed script, when it reports one.</summary>
     public string? SqlState { get; init; }
+
+    /// <summary>Gets the error type the set's runner refused with, or null when a rule of the engine refused it; read by in-process callers and not written to the <c>migrate-result</c> line.</summary>
+    [JsonIgnore]
+    public AppErrorType? ErrorType { get; init; }
 }

@@ -21,17 +21,17 @@ public static partial class MigrationSetServiceProviderExtensions
 {
     private const string LoggerCategory = "WoD.Sdk.Beta.Be.Data.Migrations.Bespoke.MigrationSets";
 
-    /// <summary>Applies every registered set's pending migrations in dependency order, or only the named sets, stopping at the first failure.</summary>
+    /// <summary>Applies every registered set's pending migrations in dependency order, or only the named sets, stopping at the first set that does not succeed.</summary>
     /// <remarks>
-    ///   - every set runs after the registered sets it depends on; registration order breaks ties
-    ///   - before any SQL, refuses with <c>Conflict</c> when a set's dependency is missing from the database or below the level it names
+    ///   - runs <see cref="IMigrationEngine.ApplyAsync"/>, the same orchestration as <c>wod-migrate apply</c>: before any set runs a script, it refuses an unreadable source, an unmet dependency (missing from the database or below the level it names), a missing extension, an owner conflict, drift, an orphan below the level or an incompatible ahead, in any selected set
+    ///   - a pending migration below the applied level, a lock held by another migrator and a failing script surface at the set that meets them, after the sets before it applied
+    ///   - a malformed source maps to <c>Validation</c>, any other refusal to <c>Conflict</c>, a busy lock to <c>DbTimeout</c> carrying <see cref="MigrationConstants.BusyMetadataKey"/>, and a failed script to <c>Unexpected</c> carrying <c>sqlState</c>; the runner logs the failed script's exception before it is mapped
     /// </remarks>
     /// <param name="services">The root service provider.</param>
     /// <param name="appliedBy">The host stamp recorded on each applied row, such as <c>deploy</c>, <c>cli</c> or <c>startup</c>.</param>
     /// <param name="setNames">The sets to run, or null for every set.</param>
     /// <param name="ct">Token to cancel the operation.</param>
-    /// <returns>Each run set's applied labels, or the first set's failure prefixed with its name, or a <c>NotFound</c> failure for an unknown set.</returns>
-    /// <exception cref="System.Data.Common.DbException">A migration script failed; later sets are not attempted.</exception>
+    /// <returns>Each run set's applied labels, or the first unsuccessful set's failure prefixed with its name, or a <c>NotFound</c> failure for an unknown set.</returns>
     public static async Task<Result<IReadOnlyList<MigrationSetApplied>>> ApplyMigrationSetsAsync(
         this IServiceProvider services, string appliedBy, IReadOnlyCollection<string>? setNames = null, CancellationToken ct = default)
     {
@@ -42,24 +42,18 @@ public static partial class MigrationSetServiceProviderExtensions
         if (Select(registry, setNames).IsFailure(out var unknown, out var selected))
             return Result<IReadOnlyList<MigrationSetApplied>>.Fail(unknown);
 
-        var names = MigrationSetOrder.Sort(registry, selected);
-        var unmet = await MigrationDependencyCheck.FindUnmetAsync(registry, names, runAppliesDependencies: true, ct).ConfigureAwait(false);
-        if (unmet.Count > 0)
-        {
-            return Result<IReadOnlyList<MigrationSetApplied>>.Fail(AppErrorFactory.Conflict(string.Join(" ", unmet.Select(pair =>
-                $"Set '{pair.Key}' {string.Join("; ", pair.Value)}."))));
-        }
+        var engine = services.GetService<IMigrationEngine>() ?? new MigrationEngine(registry);
+        var run = await engine.ApplyAsync(selected, dryRun: false, appliedBy, ct).ConfigureAwait(false);
 
-        var applied = new List<MigrationSetApplied>(names.Count);
-        foreach (var name in names)
-        {
-            if ((await registry.GetRunner(name).ApplyPendingAsync(appliedBy, ct).ConfigureAwait(false)).IsFailure(out var error, out var labels))
-                return Result<IReadOnlyList<MigrationSetApplied>>.Fail(error with { Message = $"Set '{name}': {error.Message}" });
+        if (run.Sets.FirstOrDefault(set => set.Status is MigrateOutcome.Busy or MigrateOutcome.Refused or MigrateOutcome.Failed) is { } unsuccessful)
+            return Result<IReadOnlyList<MigrationSetApplied>>.Fail(ToError(unsuccessful));
 
-            applied.Add(new MigrationSetApplied(name, labels));
-        }
+        // A preflight refusal names the sets it blocked; a run-level refusal has no set results at all.
+        if (run.Sets.Count == 0 && selected.Count > 0)
+            return Result<IReadOnlyList<MigrationSetApplied>>.Fail(AppErrorFactory.Conflict(run.Message ?? "The migrate run was refused."));
 
-        return Result<IReadOnlyList<MigrationSetApplied>>.Ok(applied);
+        return Result<IReadOnlyList<MigrationSetApplied>>.Ok(
+            run.Sets.Select(set => new MigrationSetApplied(set.Name, set.Applied.Select(label => label.Label).ToList())).ToList());
     }
 
     /// <summary>Checks every registered set's level, or only the named sets, without writing anything.</summary>
@@ -140,6 +134,23 @@ public static partial class MigrationSetServiceProviderExtensions
                 "The database does not match this build; run the migrate deploy step for this release before starting it. " +
                 string.Join(" ", failures));
         }
+    }
+
+    /// <summary>Maps one set's unsuccessful result to the error a caller of <see cref="ApplyMigrationSetsAsync"/> receives.</summary>
+    /// <param name="set">The set that was refused, busy or failed.</param>
+    private static AppError ToError(MigrateSetResult set)
+    {
+        var message = $"Set '{set.Name}': {set.Message ?? set.Status.ToString().ToLowerInvariant()}";
+        return set.Status switch
+        {
+            MigrateOutcome.Busy => AppError.Of(
+                AppErrorType.DbTimeout, message,
+                new Dictionary<string, object?> { [MigrationConstants.BusyMetadataKey] = true, ["lockWaitMs"] = set.LockWaitMs }),
+            MigrateOutcome.Failed => AppError.Of(
+                AppErrorType.Unexpected, message, set.SqlState is null ? null : new Dictionary<string, object?> { ["sqlState"] = set.SqlState }),
+            _ when set.ErrorType == AppErrorType.Validation => AppErrorFactory.Validation(message),
+            _ => AppErrorFactory.Conflict(message),
+        };
     }
 
     /// <summary>Selects the sets to run in registration order, failing on a name no set has.</summary>

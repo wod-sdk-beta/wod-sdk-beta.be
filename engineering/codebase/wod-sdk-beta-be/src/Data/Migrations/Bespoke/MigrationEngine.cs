@@ -7,6 +7,7 @@ namespace WoD.Sdk.Beta.Be.Data.Migrations.Bespoke;
 /// <summary>Runs the migrate verbs over the registered sets and reports each run as a <see cref="MigrateRunResult"/>.</summary>
 /// <remarks>
 ///   - reads every set's level before and after a writing verb, read-only, so each result carries levels, state and rollback floor
+///   - <c>apply</c> refuses before any set runs a script when any selected set has an unmet dependency, a missing extension, an owner conflict, drift, an orphan below its level (unless tolerated) or an incompatible ahead
 ///   - maps a runner's failure carrying <see cref="MigrationConstants.BusyMetadataKey"/> to busy, any other to refused, and a thrown provider error to failed
 ///   - <c>apply</c> and <c>seed</c> stop at the first set that does not succeed; later sets report skipped
 /// </remarks>
@@ -94,7 +95,7 @@ public sealed class MigrationEngine(IMigrationSetRegistry registry) : IMigration
 
         var names = MigrationSetOrder.Sort(registry, selection.Names);
 
-        // Every refusal that needs no lock lands before any set runs SQL.
+        // Every refusal that needs no lock lands before any set runs SQL: an unreadable source, a missing dependency or extension, and a history the code may not run on.
         var before = new Dictionary<string, MigrationLevelReport>(StringComparer.Ordinal);
         var preflight = new Dictionary<string, MigrateSetResult>(StringComparer.Ordinal);
         var unmet = await MigrationDependencyCheck.FindUnmetAsync(registry, names, runAppliesDependencies: true, ct);
@@ -109,7 +110,7 @@ public sealed class MigrationEngine(IMigrationSetRegistry registry) : IMigration
 
             before[name] = report;
             var dependencies = unmet.GetValueOrDefault(name) ?? [];
-            if (dependencies.Count > 0 || report.MissingExtensions.Count > 0)
+            if (dependencies.Count > 0 || report.MissingExtensions.Count > 0 || RefusesHistory(name, report))
             {
                 preflight[name] = FromReport(name, report) with
                 {
@@ -380,6 +381,7 @@ public sealed class MigrationEngine(IMigrationSetRegistry registry) : IMigration
 
     private MigrateSetResult Refused(string name, AppError error) => Base(name) with
     {
+        ErrorType = error.Type,
         Status = error.Metadata?.TryGetValue(MigrationConstants.BusyMetadataKey, out var busy) == true && busy is true
             ? MigrateOutcome.Busy
             : MigrateOutcome.Refused,
@@ -399,6 +401,18 @@ public sealed class MigrationEngine(IMigrationSetRegistry registry) : IMigration
         Status = MigrateOutcome.Skipped,
         Message = "not attempted: an earlier set did not succeed",
     };
+
+    /// <summary>Tells whether the set's history makes the runner refuse an apply, by the rules of its own pre-script guard: an owner conflict, drift, and, unless orphans are tolerated, an orphan below the level or an incompatible ahead.</summary>
+    /// <param name="name">The set.</param>
+    /// <param name="report">The set's level before the run.</param>
+    private bool RefusesHistory(string name, MigrationLevelReport report)
+    {
+        if (report.OwnerConflict is not null || report.Drifted.Count > 0)
+            return true;
+
+        return !registry.GetOptions(name).AllowOrphanedHistory
+            && (report.IncompatibleAhead.Count > 0 || report.Orphaned.Any(ordinal => ordinal < report.ExpectedLevel));
+    }
 
     private static string? Explain(MigrationLevelReport report, IReadOnlyList<string> dependencies)
     {

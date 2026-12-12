@@ -19,7 +19,7 @@ public interface IMigrationEngine
     /// <param name="ct">Token to cancel the operation.</param>
     Task<MigrateRunResult> PlanAsync(IReadOnlyCollection<string>? sets = null, CancellationToken ct = default);
 
-    /// <summary>Applies every set in dependency order, or rehearses it, after refusing before any SQL on an unmet dependency or a missing extension.</summary>
+    /// <summary>Applies every set in dependency order, or rehearses it, after refusing before any SQL on an unreadable source, an unmet dependency, a missing extension, an owner conflict, drift, an orphan below a set's level or an incompatible ahead in any selected set.</summary>
     /// <param name="sets">The sets to apply, or null for every set.</param>
     /// <param name="dryRun">Whether to rehearse inside a transaction that always rolls back.</param>
     /// <param name="appliedBy">The host stamp recorded on each applied row.</param>

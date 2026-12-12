@@ -13,6 +13,8 @@
 - A failed run logs the failed file, the files it rolled back, the files committed earlier in the run and the files not attempted (event `3005`; `3006` for a no-transaction file). The provider's exception is rethrown unchanged.
 - `DryRunPendingAsync` / `wod-migrate apply --dry-run` rehearse every pending transactional file under the same lock in one transaction that always rolls back. See [Batch atomicity and dry run](#batch-atomicity-and-dry-run).
 - Interrupted concurrent-index migrations recover when their SQL is idempotent, for example `DROP INDEX CONCURRENTLY IF EXISTS` followed by `CREATE INDEX CONCURRENTLY`.
+- A failed concurrent build leaves an INVALID index (a lock timeout, a unique violation). Before and after a failed no-transaction script the runner drops the invalid indexes the script names, and any new one on a table it names (`DROP INDEX CONCURRENTLY`, event `3026`), so a retry with `IF NOT EXISTS` rebuilds instead of skipping it. A script that ends with a named index still invalid is not recorded and fails the run. Other sets' running builds are never touched: only identifiers in the script match.
+- Rolling back a `-- @no-transaction` migration runs its `Rollback.sql` the same way: statement by statement outside a transaction (`DROP INDEX CONCURRENTLY` works), then the history row is removed in its own statement. A crash between the two leaves the row recorded, so a bare Rollback script must be idempotent.
 - PostgreSQL enum values must commit before a later migration uses them. Under batch scope, mark the add `-- @no-transaction` with `ADD VALUE IF NOT EXISTS`; a transactional add and its use in the same batch fail with `55P04`, unless that batch also created the type. Rollback may remove the history row but cannot remove an enum label safely.
 - SQLite constraint changes use table rebuilds that recreate indexes, triggers and foreign keys explicitly.
 - Native PostgreSQL enums require matching driver registration on `NpgsqlDataSourceBuilder` and EF registration on `NpgsqlDbContextOptionsBuilder`; the shared case translator keeps multi-word labels aligned.
@@ -40,7 +42,7 @@
 
 - A failure inside a unit rolls the unit back; earlier units stay committed. A failed `003` in the first row leaves nothing applied, so the old image still runs against the schema it knows.
 - `MigrationOptions.TransactionScope = MigrationTransactionScope.PerMigration` keeps one transaction per file, for consumers whose migrations rely on intermediate commits. Products set it through `ConfigureMigrations`.
-- `ApplyPendingAsync` still throws the provider's exception (`PostgresException`, `SqliteException`). The runner logs the outcome first; the CLI prints that log line to stderr:
+- `ApplyPendingAsync` still throws the provider's exception (`PostgresException`, `SqliteException`). The runner logs the outcome first; the CLI prints that log line to stderr. `ApplyMigrationSetsAsync` and `MigrateBespokeForDeployAsync` run through the verb engine instead and return a failed script as a failed `Result` (`Unexpected` with a `sqlState` entry):
 
 ```text
 ✗ Migration 002-broken failed; rolled back 001-items, 002-broken, so none of them is recorded. Committed earlier in this run: none. Not attempted: 003-tags.
@@ -203,6 +205,7 @@ services.AddDatabaseBespokeMigrationSet("scfd", typeof(ScfdModule).Assembly, opt
 - `MigrateBespokeForDeployAsync(appliedBy = "deploy")` (`Data/`) creates the database, then applies every set; it returns the `Result`. The migrate command tree replaces it in images; it stays for hosts not yet on the tree.
 - Each set's database is the migrate key's when a migrate run turned it on, else the `DatabaseSettings` keyed by its name, else the host's, created once per connection string through the set's own dialect; a host with named sets only (a module's own service) needs no default set. A set with none connects as registered and creates nothing.
 - The engine helpers (`ApplyMigrationSetsAsync`, `VerifyMigrationLevelsOnStartupAsync`) create no database; the `Data/` helpers and `wod-migrate apply` do.
+- `ApplyMigrationSetsAsync` (so the deploy and the local-boot helpers) runs `IMigrationEngine.ApplyAsync`, the orchestration of `wod-migrate apply`: the same all-set preflight refuses before any set runs a script on an unreadable source, an unmet dependency (missing, or below the level it names), a missing extension, an owner conflict, drift, an orphan below the level (unless `AllowOrphanedHistory`) or an incompatible ahead. A pending migration below the applied level, a lock held by another migrator and a failing script are not preflighted: they surface at the set that meets them, after the sets before it applied. A malformed source maps to `Validation`, any other refusal to `Conflict`, a busy lock to `DbTimeout` with the busy metadata key, a failed script to `Unexpected`; each message names its set.
 - *Breaking (2026-10-26):* `MigrateBespokeOnStartupAsync` used to apply the default set at every boot. A deployed host now fails to boot while a set is behind, and a local boot applies named sets too.
 
 ### Baseline
@@ -210,7 +213,7 @@ services.AddDatabaseBespokeMigrationSet("scfd", typeof(ScfdModule).Assembly, opt
 *Added 2026-10-26* (T10 § 4): the mark-as-applied step of § 2.7, so a database whose schema already matches adopts a set without running its scripts.
 
 ```csharp
-var adopted = await registry.GetRunner("identity").BaselineAsync(throughOrdinal: 14);   // null: every source migration
+var adopted = await registry.GetRunner("identity").BaselineToAsync(throughOrdinal: 14);   // null: every source migration
 ```
 
 ```bash
@@ -321,7 +324,7 @@ Leading `--` lines of `Apply.sql` carry the directives; the first other line end
 | `locks` | `GetLockHoldersAsync()` | nothing | — |
 | `unlock` | `UnlockAsync()` | ends every session holding the set's keys (`pg_terminate_backend`) | no holder: nothing |
 
-- These calls carry no `AllowRollback` gate: the caller confirms the database (`--confirm <db>`). `RollbackAsync` and `RepairAsync` keep the gate for hosts.
+- These calls carry no `AllowRollback` gate: the caller confirms the database (`--confirm <db>`). `RollbackAsync(int?)` is `RollbackToAsync` with a nullable target (null: the latest) and carries none either; `AllowRollback` is a flag a host's own rollback surface reads, not one the runner enforces.
 - `forget` refuses a contract or a kind-less row unless `force`; a kind-less row whose file the image carries reads the file's kind.
 - `rollback` refuses before any script when an applied ordinal above the target has no source; `forget` covers that row.
 - Each verb that changes something appends one row to `{TableName}_events` (`migration_history_events`, `identity_migration_history_events`) in its own transaction where it has one:
@@ -472,7 +475,7 @@ First iteration shipped in `smart-qr-poc` — engine in `SmartQr.Common.Persiste
 | Concurrency | `pg_advisory_lock` serializes the apply loop (primary); `ordinal UNIQUE` is defense-in-depth. **One canonical lock id, shared by all hosts.** |
 | Tx model | One transaction per batch of consecutive transactional files (default; `PerMigration` opt-out) + `-- @no-transaction` escape hatch that splits the batch (weaker idempotency — see §2.5). |
 | Checksum | SHA-256 over **normalized** `Apply.sql` (LF-only, trimmed) → no false drift. Rollback + directives **excluded** (documented blind spot, §2.6). |
-| Rollback | **Dev/test only.** Engine **hard-enforces** via `options.AllowRollback` (not host memory). Prod = roll forward. |
+| Rollback | **Operator verb, not a runner gate.** `RollbackToAsync` and `rollback` run on the CLI's typed `--confirm <db>`; the runner reads no flag. A host's own rollback surface may read `options.AllowRollback`. Prod = roll forward. |
 | Squash | `rebaseline` = `pg_dump --schema-only` → `001-baseline/Apply.sql` + mark-as-applied (record checksum, don't run) for live DBs. `pg_dump` is an **external runtime dep**; `information_schema` fallback is first-class (§4.1). |
 | EF role | Pure mapper over the SQL-owned schema. Delete `EnsureCreated`; strip migration-only EF config per `database.md` waste-rule (§6 step 7). Testcontainers conformance test asserts EF round-trips every entity. |
 | Packaging | **Engine = folder in the mono-lib** (inherits its ASP.NET FrameworkReference; web-freedom enforced by an **arch test**, not a csproj boundary). **CLI = separate web-free `dotnet tool` package OUTSIDE the mono-lib**, referencing `…Data.Abstractions` + a copy of the engine sources, never the mono-lib. See §0.1 + §4.1. |
@@ -548,9 +551,8 @@ public interface IMigrationRunner
     Task<MigrationStatusResult> GetStatusAsync(CancellationToken ct = default);
 }
 
-/// <summary>Dev/test-only extension of the runner — destructive ops. Registered ONLY when
-/// options.AllowRollback is true (dev/CLI). Each method ALSO hard-checks AllowRollback and
-/// throws when false, so the guard lives in the engine, not each host's memory.</summary>
+/// <summary>Operator extension of the runner — destructive ops. The runner gates nothing: the CLI's
+/// typed --confirm is the guard, and a host's own rollback surface may read options.AllowRollback.</summary>
 public interface IMigrationDevRunner : IMigrationRunner
 {
     Task<MigrationRollbackResult> RollbackAsync(int count = 1, CancellationToken ct = default);
@@ -595,7 +597,7 @@ public sealed record MigrationRunnerOptions
 
     public string  VersionLabel        { get; init; } = "0";   // free label (e.g. semver tag); ordinal is the gate
     public MigrationActor AppliedBy     { get; init; } = MigrationActor.Cli;
-    public bool    AllowRollback        { get; init; }          // false in prod hosts; gates IMigrationDevRunner
+    public bool    AllowRollback        { get; init; }          // false in prod hosts; read by a host's own rollback surface, not enforced by the runner
     public bool    FailOnChecksumDrift  { get; init; } = true;
 
     public const long CanonicalAdvisoryLockId = 4_855_178_001L;
@@ -709,7 +711,7 @@ Computed: (a) on **scan** for every `Apply.sql`; (b) on **apply** before `Record
 2. Archive old `Migrations/NNN-*` folders.
 3. **Mark-as-applied for already-live DBs:** insert the `001-baseline` row into `migration_history` with the dumped-schema checksum **without running** the SQL (schema already exists). Fresh DBs run it normally. *Shipped 2026-10-26 as `BaselineAsync` / `wod-migrate baseline`, on the runner itself rather than a dev-only interface — see [Baseline](#baseline). The `pg_dump` squash (steps 1–2) is not built.*
 
-Rollback is a **dev/test affordance only.** Prod rolls forward; `RollbackAsync`/`BaselineAsync` live on `IMigrationDevRunner`, are registered only when `AllowRollback` is true, and **also** hard-check `AllowRollback` and throw when false. Nothing destructive is ever wired into the HTTP or hosted-service hosts.
+Rollback is an **operator verb, not a runtime path.** Prod rolls forward. The runner gates nothing: `RollbackToAsync` and `BaselineToAsync` sit on the one runner interface and run on the CLI's typed `--confirm <db>`, which is the guard. `AllowRollback` is a flag a host's own rollback surface may read; the runner does not enforce it. Nothing destructive is ever wired into the HTTP or hosted-service hosts.
 
 ---
 
@@ -739,7 +741,7 @@ Rollback is a **dev/test affordance only.** Prod rolls forward; `RollbackAsync`/
 
 ### 3.1 One canonical registration — wired once, not three times
 
-The engine package ships **one** `AddSqlMigrationsRunner(this IServiceCollection, Action<MigrationRunnerOptions>)` (name parallels `AddDbUpRunner` / `AddEfMigrationsRunner` — descriptive, no `Wod` prefix per `naming.md`). It wires the whole graph — runner + tracker + source + options — in one place. Every host calls it; no host re-wires the graph. When `AllowRollback` is true it also registers `IMigrationDevRunner`.
+The engine package ships **one** `AddSqlMigrationsRunner(this IServiceCollection, Action<MigrationRunnerOptions>)` (name parallels `AddDbUpRunner` / `AddEfMigrationsRunner` — descriptive, no `Wod` prefix per `naming.md`). It wires the whole graph — runner + tracker + source + options — in one place. Every host calls it; no host re-wires the graph. It registers the one runner interface; no flag changes what resolves.
 
 ```csharp
 // SqlServiceCollectionExtensions.cs (engine package)
@@ -754,8 +756,7 @@ public static IServiceCollection AddSqlMigrationsRunner(
     services.TryAddSingleton<IMigrationSource>(/* Composite(FileSystem, Embedded) per options */);
     services.TryAddSingleton<MigrationRunner>();
     services.TryAddSingleton<IMigrationRunner>(sp => sp.GetRequiredService<MigrationRunner>());
-    // Dev-only destructive surface — registered only when explicitly allowed:
-    services.AddSingleton<IMigrationDevRunner>(sp => sp.GetRequiredService<MigrationRunner>());  // resolvable only if AllowRollback
+    // The destructive verbs sit on the same runner; a typed --confirm guards them, not a registration flag.
     return services;
 }
 ```
@@ -768,7 +769,7 @@ Per-host overrides (the ONLY differences between hosts):
 | HTTP endpoint | `Endpoint` | **false** (hard) | minimal-API DI → `AddSqlMigrationsRunner` |
 | Hosted service | `Startup` | **false** (hard) | Generic-Host DI → `AddSqlMigrationsRunner` |
 
-Nothing lets a prod HTTP/hosted host hold a rollback reference: `IMigrationDevRunner` isn't resolvable when `AllowRollback` is false, and its methods throw on the same flag.
+A prod HTTP/hosted host registers no rollback route or job: the adapters call apply and status only, and the CLI's typed `--confirm` guards the destructive verbs. `AllowRollback` stays a flag a host's own rollback surface reads.
 
 ### 3.2 Thin adapters
 

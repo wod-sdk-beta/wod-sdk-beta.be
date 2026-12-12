@@ -83,8 +83,7 @@ public static partial class PostgresPersistenceStartupExtensions
     /// <param name="services">The root service provider.</param>
     /// <param name="appliedBy">The host stamp recorded on each applied row.</param>
     /// <param name="cancellationToken">Token to cancel the operation.</param>
-    /// <returns>Each set's applied labels, or the first set's failure prefixed with its name.</returns>
-    /// <exception cref="System.Data.Common.DbException">A migration script failed; later sets are not attempted.</exception>
+    /// <returns>Each set's applied labels, or the first unsuccessful set's failure prefixed with its name: a failed script is <c>Unexpected</c> carrying <c>sqlState</c>, and later sets are not attempted.</returns>
     /// <example>
     /// <code>
     /// if (args is ["migrate"])
