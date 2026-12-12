@@ -1,4 +1,5 @@
 using MailKit.Net.Smtp;
+using MailKit.Security;
 using MimeKit;
 using WoD.Sdk.Beta.Be.Comms.Email;
 
@@ -9,16 +10,25 @@ public sealed class MailKitEmailBroker : IEmailBroker
 {
     private readonly MailKitEmailOptions _smtpOptions;
     private readonly EmailOptions _emailOptions;
+    private readonly Func<ISmtpClient> _clientFactory;
 
     /// <summary>Creates the sender from SMTP and email defaults.</summary>
     /// <param name="smtpOptions">SMTP connection settings.</param>
     /// <param name="emailOptions">Cross-provider defaults (From / Reply-To).</param>
     public MailKitEmailBroker(MailKitEmailOptions smtpOptions, EmailOptions emailOptions)
+        : this(smtpOptions, emailOptions, static () => new SmtpClient())
+    {
+    }
+
+    /// <summary>Creates the sender over a given SMTP client factory, the seam the tests use.</summary>
+    internal MailKitEmailBroker(MailKitEmailOptions smtpOptions, EmailOptions emailOptions, Func<ISmtpClient> clientFactory)
     {
         ArgumentNullException.ThrowIfNull(smtpOptions);
         ArgumentNullException.ThrowIfNull(emailOptions);
+        ArgumentNullException.ThrowIfNull(clientFactory);
         _smtpOptions = smtpOptions;
         _emailOptions = emailOptions;
+        _clientFactory = clientFactory;
     }
 
     /// <inheritdoc />
@@ -37,12 +47,16 @@ public sealed class MailKitEmailBroker : IEmailBroker
             return new EmailSendResult { Success = false, FailureReason = "smtp_host_not_configured" };
         }
 
-        var mime = BuildMime(message, from);
+        if (_smtpOptions.IsInsecureTransport && !_smtpOptions.AllowInsecureTransport)
+        {
+            return new EmailSendResult { Success = false, FailureReason = "smtp_insecure_transport_not_allowed" };
+        }
 
         try
         {
-            using var client = new SmtpClient();
-            await client.ConnectAsync(_smtpOptions.Host, _smtpOptions.Port, _smtpOptions.SecureSocket, cancellationToken).ConfigureAwait(false);
+            var mime = BuildMime(message, from);
+            using var client = _clientFactory();
+            await client.ConnectAsync(_smtpOptions.Host, _smtpOptions.Port, _smtpOptions.ResolvedSecureSocket, cancellationToken).ConfigureAwait(false);
             if (!string.IsNullOrEmpty(_smtpOptions.Username))
             {
                 await client.AuthenticateAsync(
@@ -55,7 +69,11 @@ public sealed class MailKitEmailBroker : IEmailBroker
             await client.DisconnectAsync(quit: true, cancellationToken).ConfigureAwait(false);
             return new EmailSendResult { Success = true, ProviderMessageId = serverResponse };
         }
-        catch (Exception exception) when (exception is not OperationCanceledException)
+        catch (ParseException exception)
+        {
+            return new EmailSendResult { Success = false, FailureReason = $"invalid_message: {exception.Message}" };
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             return new EmailSendResult { Success = false, FailureReason = exception.Message };
         }

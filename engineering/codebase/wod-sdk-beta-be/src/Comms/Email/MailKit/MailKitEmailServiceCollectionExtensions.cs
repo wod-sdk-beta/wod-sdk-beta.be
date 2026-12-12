@@ -24,7 +24,8 @@ public static class MailKitEmailServiceCollectionExtensions
             builder => builder
                 .Validate(options => !string.IsNullOrWhiteSpace(options.Host), "MailKitEmailOptions.Host must not be empty.")
                 .Validate(options => options.Port is > 0 and <= 65_535, "MailKitEmailOptions.Port must be between 1 and 65535.")
-                .Validate(options => Enum.IsDefined(options.SecureSocket), "MailKitEmailOptions.SecureSocket must be a defined mode."));
+                .Validate(options => options.SecureSocket is null || Enum.IsDefined(options.SecureSocket.Value), "MailKitEmailOptions.SecureSocket must be a defined mode.")
+                .Validate(options => !options.IsInsecureTransport || options.AllowInsecureTransport, "MailKitEmailOptions.SecureSocket can fall back to clear text; set AllowInsecureTransport to accept that."));
         services.TryAddSingleton<IEmailBroker, MailKitEmailBroker>();
         return services;
     }

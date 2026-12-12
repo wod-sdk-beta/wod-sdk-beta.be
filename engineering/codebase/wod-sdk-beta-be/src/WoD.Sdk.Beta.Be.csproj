@@ -45,6 +45,8 @@
     <InternalsVisibleTo Include="WoD.Sdk.Beta.Be.Messaging.Tests" />
     <!-- The migrator suite drives the internal drift rule and the run-failure set directly. -->
     <InternalsVisibleTo Include="WoD.Sdk.Beta.Be.Migrations.Tests" />
+    <!-- The comms suite swaps the MailKit SMTP client for a recording one, so no SMTP server runs. -->
+    <InternalsVisibleTo Include="WoD.Sdk.Beta.Be.Foundation.Tests" />
   </ItemGroup>
 
   <!-- The web-free data-contracts seam (IDbConnectionFactory, entity/repository interfaces). Referencing it
