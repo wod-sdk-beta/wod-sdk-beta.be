@@ -35,8 +35,9 @@ signed so the receiver can verify origin and integrity. Outbound only; a thin si
 - Every delivered request **MUST** carry `X-Webhook-Signature`, `X-Webhook-Timestamp`, `X-Webhook-Event` and
   `X-Webhook-Id` headers. The id **MUST** stay the same across a delivery's retries and redeliveries, so a receiver
   deduplicates; a new publish **MUST** get a new id.
-- The signature **MUST** be `sha256=` + lowercase hex of `HMACSHA256(secret, UTF8(timestamp + ".") + body)`, using the
-  subscription's own secret and the built-in `System.Security.Cryptography.HMACSHA256`.
+- The signature **MUST** be `sha256=` + lowercase hex of `HMACSHA256(secret, UTF8(id + "." + timestamp + ".") + body)`,
+  using the subscription's own secret and the built-in `System.Security.Cryptography.HMACSHA256`, so the id a receiver
+  dedupes on is covered. A delivery id **MUST NOT** contain `.`; a receiver **MUST** refuse one that does.
 - `X-Webhook-Timestamp` **MUST** be the same timestamp fed into the signature (unix seconds), so a receiver can bound replay.
 - The body sent over the wire **MUST** be byte-identical to the bytes fed into the signature (sign-what-you-send).
 
@@ -44,11 +45,13 @@ signed so the receiver can verify origin and integrity. Outbound only; a thin si
 
 - `PublishAsync` **MUST** deliver to every matching subscription (fan-out); each subscription's failure **MUST NOT**
   prevent delivery to the others.
-- A delivery **MUST** be retried on a **transient** failure — HTTP 5xx, HTTP 408, a request timeout, or a connection
+- A delivery **MUST** be retried on a **transient** failure — HTTP 5xx, HTTP 429, HTTP 408, a request timeout, or a connection
   error — until the resolved retry budget (`WebhookOptions.MaxAttempts`, via `IRetryPolicy`) is exhausted.
 - A delivery **MUST NOT** be retried on a **permanent** failure — any non-transient 4xx response.
 - A 2xx response **MUST** be treated as success.
-- Retry backoff **MUST** follow the resolved `IRetryPolicy` (`NextDelay` returning `null` ends the budget).
+- Retry backoff **MUST** follow the resolved `IRetryPolicy` (`NextDelay` returning `null` ends the budget). A transient
+  response's `Retry-After` (delta-seconds or HTTP-date) **MUST** be honoured as a floor on that delay and **MUST NOT**
+  push the wait past `WebhookOptions.MaxRetryDelay`.
 - On retry-budget exhaustion the delivery **MUST** be logged (`ILogger`) and dropped; it **MUST NOT** throw out of `PublishAsync`.
 - `OperationCanceledException` from the caller's `CancellationToken` **MUST** propagate and **MUST NOT** be retried,
   logged as a failure, or recorded as a drop.

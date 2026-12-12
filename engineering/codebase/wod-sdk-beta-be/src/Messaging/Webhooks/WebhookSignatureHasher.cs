@@ -3,8 +3,8 @@ using System.Text;
 
 namespace WoD.Sdk.Beta.Be.Messaging.Webhooks;
 
-/// <summary>Computes the webhook signature: <c>sha256=&lt;hex&gt;</c> over <c>timestamp + "." + body</c>, keyed by the subscription secret (built-in <see cref="HMACSHA256"/>).</summary>
-/// <remarks>The scheme is chosen at registration, so a second one ships beside this rather than replacing it.</remarks>
+/// <summary>Computes the webhook signature: <c>sha256=&lt;hex&gt;</c> over <c>{deliveryId}.{timestamp}.{body}</c>, keyed by the subscription secret (built-in <see cref="HMACSHA256"/>).</summary>
+/// <remarks>The delivery id is signed with the body, so a receiver that dedupes on it cannot be fed a replay under a new id.</remarks>
 public sealed class WebhookSignatureHasher : IWebhookSignatureHasher
 {
     /// <summary>Holds the signature scheme prefix (<c>sha256</c>).</summary>
@@ -15,12 +15,13 @@ public sealed class WebhookSignatureHasher : IWebhookSignatureHasher
 
     /// <inheritdoc />
     /// <returns><c>sha256=&lt;lowercase-hex&gt;</c>.</returns>
-    public string Create(string secret, string timestamp, ReadOnlySpan<byte> payload)
+    public string Create(string secret, string deliveryId, string timestamp, ReadOnlySpan<byte> payload)
     {
         ArgumentNullException.ThrowIfNull(secret);
+        ArgumentNullException.ThrowIfNull(deliveryId);
         ArgumentNullException.ThrowIfNull(timestamp);
 
-        var prefix = Encoding.UTF8.GetBytes(timestamp + ".");
+        var prefix = Encoding.UTF8.GetBytes($"{deliveryId}.{timestamp}.");
         var buffer = new byte[prefix.Length + payload.Length];
         prefix.CopyTo(buffer.AsSpan());
         payload.CopyTo(buffer.AsSpan(prefix.Length));

@@ -15,7 +15,7 @@ public sealed record WebhookOptions
     /// <summary>Base delay for the exponential-jitter retry backoff. Default 500ms.</summary>
     public TimeSpan BaseRetryDelay { get; set; } = TimeSpan.FromMilliseconds(500);
 
-    /// <summary>Ceiling for the retry backoff delay. Default 30s.</summary>
+    /// <summary>Ceiling for the retry backoff delay and for a response's <c>Retry-After</c> wait. Default 30s.</summary>
     public TimeSpan MaxRetryDelay { get; set; } = TimeSpan.FromSeconds(30);
 
     /// <summary>Per-attempt HTTP request timeout; a timeout is treated as a transient failure. Default 30s.</summary>

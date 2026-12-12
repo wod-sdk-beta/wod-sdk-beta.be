@@ -3,7 +3,7 @@
 Outbound webhook delivery — fan an event out to subscribed HTTP endpoints, each POST **HMAC-SHA256 signed** so the
 receiver can verify authenticity. A thin outbound sink beside the event bus: the same `IEvent` a handler publishes
 in-process can be mirrored to external subscribers. The in-memory subscription store is the zero-config default;
-delivery rides `IHttpClientFactory` with a bounded retry budget on transient failures (5xx / 408 / timeout), reusing the
+delivery rides `IHttpClientFactory` with a bounded retry budget on transient failures (5xx / 429 / 408 / timeout), reusing the
 messaging `IRetryPolicy`.
 
 > **Outbound here; receiving lives in [`Inbound/`](./Inbound/inbound.md); durable subscriptions and the delivery log
@@ -48,13 +48,16 @@ Each matching subscription receives a `POST` carrying:
 
 | Header | Value |
 |---|---|
-| `X-Webhook-Signature` | `sha256=<hex>` — HMAC-SHA256 over `timestamp + "." + body`, keyed by the subscription secret |
+| `X-Webhook-Signature` | `sha256=<hex>` — HMAC-SHA256 over `{id}.{timestamp}.{body}`, keyed by the subscription secret |
 | `X-Webhook-Timestamp` | unix seconds — also part of the signed string, so the receiver can reject stale replays |
 | `X-Webhook-Event` | the event type |
-| `X-Webhook-Id` | delivery id, the same on every retry and redelivery — for receiver-side dedupe |
+| `X-Webhook-Id` | delivery id, the same on every retry and redelivery — signed, so a receiver can dedupe on it; it holds no `.` (the SDK mints a `Guid` in `N` form) |
 
-Receiver verifies: recompute `HMAC(secret, "{X-Webhook-Timestamp}.{rawBody}")`, constant-time compare to the header —
-or, on a host using this SDK, `.RequireWebhookSignature(...)` with the `wod` scheme.
+The signed string is the three values joined by `.`: `{X-Webhook-Id}.{X-Webhook-Timestamp}.{rawBody}`. Receiver verifies:
+recompute `HMAC(secret, "{X-Webhook-Id}.{X-Webhook-Timestamp}.{rawBody}")`, constant-time compare to the header, then
+reject a timestamp outside your tolerance — or, on a host using this SDK, `.RequireWebhookSignature(...)` with the `wod`
+scheme. The id is signed so a captured request cannot be replayed under a fresh id to slip past dedupe; a receiver that
+checks the old `{timestamp}.{body}` form rejects every delivery (the scheme changed after `11.0.22-beta`).
 
 ## Signature schemes
 
@@ -84,8 +87,9 @@ Identity implements them.
 
 - **Fan-out**: every subscription whose `EventTypeFilter` glob matches the event type gets its own signed POST, all at
   once, so a dead or slow subscriber never delays another.
-- **Transient** failure (HTTP 5xx / 408 / request timeout / connection error) → retried per `IRetryPolicy`
-  (`MaxAttempts`, exponential-jitter backoff).
+- **Transient** failure (HTTP 5xx / 429 / 408 / request timeout / connection error) → retried per `IRetryPolicy`
+  (`MaxAttempts`, exponential-jitter backoff). A `Retry-After` on the response (seconds or HTTP-date) sets a floor on the
+  wait, capped at `MaxRetryDelay`, so a rate-limited receiver is not hammered and a long ask does not park the publisher.
 - **Permanent** failure (any other 4xx) → not retried.
 - On success or terminal drop, a `WebhookDeliveryRecord` is handed to `IWebhookDeliveryLoggingService` (no-op default).
 

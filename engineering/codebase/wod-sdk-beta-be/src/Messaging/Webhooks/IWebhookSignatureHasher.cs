@@ -11,7 +11,8 @@ public interface IWebhookSignatureHasher
 
     /// <summary>Compute the <see cref="WebhookHeaderConstants.Signature"/> value for a payload.</summary>
     /// <param name="secret">The subscription's secret.</param>
+    /// <param name="deliveryId">The delivery id (also sent as <see cref="WebhookHeaderConstants.Id"/>), signed so a replay cannot carry a new one.</param>
     /// <param name="timestamp">The unix-seconds timestamp (also sent as <see cref="WebhookHeaderConstants.Timestamp"/>).</param>
     /// <param name="payload">The request body bytes — signed verbatim.</param>
-    string Create(string secret, string timestamp, ReadOnlySpan<byte> payload);
+    string Create(string secret, string deliveryId, string timestamp, ReadOnlySpan<byte> payload);
 }

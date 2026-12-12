@@ -3,7 +3,7 @@ namespace WoD.Sdk.Beta.Be.Messaging.Webhooks;
 /// <summary>Holds the names of the built-in signature schemes: inbound validators are keyed by them, outbound issuers carry them.</summary>
 public static class WebhookSchemeNameConstants
 {
-    /// <summary>Holds <c>wod</c> — this SDK's outbound scheme: <c>X-Webhook-Signature: sha256=…</c> over <c>{timestamp}.{body}</c>.</summary>
+    /// <summary>Holds <c>wod</c> — this SDK's outbound scheme: <c>X-Webhook-Signature: sha256=…</c> over <c>{id}.{timestamp}.{body}</c>.</summary>
     public const string Wod = "wod";
 
     /// <summary>Holds <c>standard</c> — Standard Webhooks (Svix): <c>webhook-signature: v1,…</c> over <c>{id}.{timestamp}.{body}</c>.</summary>

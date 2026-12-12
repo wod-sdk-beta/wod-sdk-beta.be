@@ -32,6 +32,30 @@ public sealed class WebhookSignatureIssuerTests
     }
 
     [Fact]
+    public void WodIssuer_ShouldSignTheIdTheTimestampAndTheBody()
+    {
+        var body = Encoding.UTF8.GetBytes("{\"orderId\":42}");
+        var signing = new WebhookSigningModel
+        {
+            Secret = "shh-secret",
+            DeliveryId = "d-1",
+            EventType = "order.created",
+            Timestamp = DateTimeOffset.FromUnixTimeSeconds(1_750_000_000),
+            Payload = body,
+        };
+
+        var headers = new WodWebhookSignatureIssuer(new WebhookSignatureHasher()).Issue(signing);
+
+        var expected = Convert.ToHexStringLower(System.Security.Cryptography.HMACSHA256.HashData(
+            Encoding.UTF8.GetBytes("shh-secret"), Encoding.UTF8.GetBytes("d-1.1750000000.{\"orderId\":42}")));
+        headers[WebhookHeaderConstants.Signature].Should().Be("sha256=" + expected);
+        headers[WebhookHeaderConstants.Id].Should().Be("d-1");
+        headers[WebhookHeaderConstants.Timestamp].Should().Be("1750000000");
+        new WodWebhookSignatureIssuer(new WebhookSignatureHasher()).Issue(signing with { DeliveryId = "d-2" })[WebhookHeaderConstants.Signature]
+            .Should().NotBe(headers[WebhookHeaderConstants.Signature], "a different id signs differently");
+    }
+
+    [Fact]
     public async Task StandardSubscription_ShouldBeAcceptedByTheInboundValidator()
     {
         var handler = new CapturingHandler();

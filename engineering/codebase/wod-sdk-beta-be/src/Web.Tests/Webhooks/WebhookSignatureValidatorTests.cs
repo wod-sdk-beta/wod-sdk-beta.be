@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Http;
 using WoD.Sdk.Beta.Be.Messaging.Webhooks;
 using WoD.Sdk.Beta.Be.Messaging.Webhooks.Inbound;
 using WoD.Sdk.Beta.Be.Messaging.Webhooks.Inbound.Validators;
+using WoD.Sdk.Beta.Be.Messaging.Webhooks.Issuers;
 using Xunit;
 
 namespace WoD.Sdk.Beta.Be.Web.Tests.Webhooks;
@@ -120,21 +121,76 @@ public sealed class WebhookSignatureValidatorTests
     }
 
     [Fact]
-    public void Wod_ShouldAcceptWhatTheOutboundHasherSigns()
+    public void Wod_ShouldAcceptWhatTheOutboundIssuerSigns()
     {
-        const string Secret = "whsec_shared";
-        var body = Encoding.UTF8.GetBytes("{\"orderId\":42}");
-        var signature = new WebhookSignatureHasher().Create(Secret, "1750000000", body);
-        var headers = Headers(
-            (WebhookHeaderConstants.Signature, signature),
-            (WebhookHeaderConstants.Timestamp, "1750000000"),
-            (WebhookHeaderConstants.Id, "delivery-7"),
-            (WebhookHeaderConstants.Event, "OrderPlaced"));
+        var (headers, body) = WodDelivery("delivery-7");
 
-        var result = new WodWebhookSignatureValidator().Validate(headers, body, Receiver(Secret), DateTimeOffset.FromUnixTimeSeconds(1_750_000_060));
+        var result = new WodWebhookSignatureValidator().Validate(headers, body, Receiver(WodSecret), DateTimeOffset.FromUnixTimeSeconds(1_750_000_060));
         result.Succeeded.Should().BeTrue();
         result.DeliveryId.Should().Be("delivery-7");
         result.EventType.Should().Be("OrderPlaced");
+    }
+
+    [Fact]
+    public void Wod_ShouldRefuseADeliveryWhoseIdWasReplaced()
+    {
+        var (headers, body) = WodDelivery("delivery-7");
+        headers[WebhookHeaderConstants.Id] = "delivery-8";
+
+        new WodWebhookSignatureValidator().Validate(headers, body, Receiver(WodSecret), DateTimeOffset.FromUnixTimeSeconds(1_750_000_060))
+            .Failure.Should().Be(WebhookSignatureFailure.Mismatch, "the id the receiver dedupes on is part of the signed string");
+    }
+
+    [Fact]
+    public void Wod_ShouldRefuseADeliveryWithoutAnId()
+    {
+        var (headers, body) = WodDelivery("delivery-7");
+        headers.Remove(WebhookHeaderConstants.Id);
+
+        new WodWebhookSignatureValidator().Validate(headers, body, Receiver(WodSecret), DateTimeOffset.FromUnixTimeSeconds(1_750_000_060))
+            .Failure.Should().Be(WebhookSignatureFailure.Missing);
+    }
+
+    [Fact]
+    public void Wod_ShouldRefuseAnIdThatHoldsTheSeparator()
+    {
+        var (headers, body) = WodDelivery("delivery.7");
+
+        new WodWebhookSignatureValidator().Validate(headers, body, Receiver(WodSecret), DateTimeOffset.FromUnixTimeSeconds(1_750_000_060))
+            .Failure.Should().Be(WebhookSignatureFailure.Malformed, "a dot in the id would let the signed string split two ways");
+    }
+
+    [Fact]
+    public void Wod_ShouldRefuseACorrectlySignedDeliveryOutsideTheReplayWindow()
+    {
+        var (headers, body) = WodDelivery("delivery-7");
+        var signedAt = DateTimeOffset.FromUnixTimeSeconds(1_750_000_000);
+        var receiver = Receiver(WodSecret);
+
+        new WodWebhookSignatureValidator().Validate(headers, body, receiver, signedAt.Add(receiver.Tolerance).AddSeconds(1))
+            .Failure.Should().Be(WebhookSignatureFailure.Stale, "a replay of an old capture is refused even though its signature is valid");
+    }
+
+    private const string WodSecret = "whsec_shared";
+
+    /// <summary>The headers and body the outbound wod issuer produces for a delivery signed at unix second 1750000000.</summary>
+    private static (HeaderDictionary Headers, byte[] Body) WodDelivery(string deliveryId)
+    {
+        var body = Encoding.UTF8.GetBytes("{\"orderId\":42}");
+        var signed = new WodWebhookSignatureIssuer(new WebhookSignatureHasher()).Issue(new WebhookSigningModel
+        {
+            Secret = WodSecret,
+            DeliveryId = deliveryId,
+            EventType = "OrderPlaced",
+            Timestamp = DateTimeOffset.FromUnixTimeSeconds(1_750_000_000),
+            Payload = body,
+        });
+        var headers = new HeaderDictionary();
+        foreach (var (name, value) in signed)
+            headers[name] = value;
+
+        headers[WebhookHeaderConstants.Event] = "OrderPlaced";
+        return (headers, body);
     }
 
     private static WebhookReceiverOptions Receiver(params string[] secrets)

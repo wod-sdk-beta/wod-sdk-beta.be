@@ -77,7 +77,7 @@ await webhooks.PublishAsync("order.created", """{"id":42}"""u8.ToArray());
 | `Subscriptions` | `IList<WebhookSubscription>` | empty | Seed set copied into the store at startup. |
 | `MaxAttempts` | `int` | `3` | Total delivery attempts per subscription before drop. |
 | `BaseRetryDelay` | `TimeSpan` | `500ms` | Exp-jitter backoff base. |
-| `MaxRetryDelay` | `TimeSpan` | `30s` | Backoff ceiling. |
+| `MaxRetryDelay` | `TimeSpan` | `30s` | Backoff ceiling; also caps a `Retry-After` wait. |
 | `RequestTimeout` | `TimeSpan` | `30s` | Per-attempt HTTP timeout (a timeout counts as transient). |
 
 ### Signing (`WebhookSignatureHasher`, `WebhookHeaderConstants`, `WebhookDefaultConstants`)
@@ -85,22 +85,23 @@ await webhooks.PublishAsync("order.created", """{"id":42}"""u8.ToArray());
 | Member | Notes |
 |---|---|
 | `WebhookSignatureHasher.Scheme` | `"sha256"`. |
-| `WebhookSignatureHasher.Create(string secret, string timestamp, ReadOnlySpan<byte> payload)` | Returns `"sha256=<lowercase-hex>"` — `HMACSHA256(secret, UTF8(timestamp + ".") + payload)`. |
+| `WebhookSignatureHasher.Create(string secret, string deliveryId, string timestamp, ReadOnlySpan<byte> payload)` | Returns `"sha256=<lowercase-hex>"` — `HMACSHA256(secret, UTF8(deliveryId + "." + timestamp + ".") + payload)`. |
 | `WebhookHeaderConstants.Signature / Timestamp / Event / Id` | `X-Webhook-Signature` · `X-Webhook-Timestamp` · `X-Webhook-Event` · `X-Webhook-Id`. |
 | `WebhookDefaultConstants.HttpClientName` | `"webhooks"` — the named `HttpClient`; add delegating handlers / Polly to it via `AddHttpClient(WebhookDefaultConstants.HttpClientName)`. |
 
 ## Signing scheme
 
 ```
+deliveryId      = the X-Webhook-Id value; no "."; the same on every retry
 timestamp       = unix-seconds (UTC) at send time
-signed_content  = UTF8(timestamp) + "." + rawBody          // byte concat, "." is 0x2E
+signed_content  = UTF8(deliveryId + "." + timestamp + ".") + rawBody   // byte concat, "." is 0x2E
 signature       = "sha256=" + lower-hex( HMACSHA256(secret, signed_content) )
 ```
 
-Sent as `X-Webhook-Signature`; `timestamp` echoed in `X-Webhook-Timestamp`. Receiver-side verify:
+Sent as `X-Webhook-Signature`; `deliveryId` echoed in `X-Webhook-Id`, `timestamp` in `X-Webhook-Timestamp`. Receiver-side verify:
 
 ```csharp
-var expected = WebhookSignatureHasher.Create(secret, timestamp, rawBodyBytes);
+var expected = new WebhookSignatureHasher().Create(secret, deliveryId, timestamp, rawBodyBytes);
 var ok = CryptographicOperations.FixedTimeEquals(
     Encoding.ASCII.GetBytes(expected), Encoding.ASCII.GetBytes(receivedSignatureHeader));
 // plus: reject if |now - timestamp| exceeds your tolerance window

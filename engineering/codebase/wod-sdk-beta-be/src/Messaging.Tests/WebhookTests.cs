@@ -57,10 +57,11 @@ public sealed class WebhookTests
 
         handler.Request!.Headers.GetValues(WebhookHeaderConstants.Event).Single().Should().Be("order.created");
         var timestamp = handler.Request!.Headers.GetValues(WebhookHeaderConstants.Timestamp).Single();
+        var id = handler.Request!.Headers.GetValues(WebhookHeaderConstants.Id).Single();
         var signature = handler.Request!.Headers.GetValues(WebhookHeaderConstants.Signature).Single();
 
         signature.Should().StartWith("sha256=");
-        signature.Should().Be(new WebhookSignatureHasher().Create("shh-secret", timestamp, payload));
+        signature.Should().Be(new WebhookSignatureHasher().Create("shh-secret", id, timestamp, payload));
     }
 
     [Fact]

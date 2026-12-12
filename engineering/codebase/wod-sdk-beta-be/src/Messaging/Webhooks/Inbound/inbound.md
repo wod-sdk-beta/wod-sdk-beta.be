@@ -25,7 +25,7 @@ app.MapPost("/webhooks/stripe", async (WebhookReceiptModel webhook, IBillingServ
 
 | Scheme | Signature | Delivery id | Replay window |
 |---|---|---|---|
-| `wod` | `X-Webhook-Signature: sha256=…` over `{timestamp}.{body}` — this SDK's outbound | `X-Webhook-Id` | timestamp |
+| `wod` | `X-Webhook-Signature: sha256=…` over `{id}.{timestamp}.{body}` — this SDK's outbound; an id with `.` is refused | `X-Webhook-Id` (signed) | timestamp |
 | `standard` | Standard Webhooks / Svix `v1,<base64>` over `{id}.{timestamp}.{body}` | `webhook-id` | timestamp |
 | `stripe` | `Stripe-Signature: t=…,v1=…` | payload `id` | timestamp |
 | `github` | `X-Hub-Signature-256: sha256=…` over the body | `X-GitHub-Delivery` | dedupe only |

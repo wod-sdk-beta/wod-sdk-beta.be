@@ -10,8 +10,9 @@ namespace WoD.Sdk.Beta.Be.Messaging.Webhooks;
 
 /// <summary>
 /// Delivers a signed webhook request over <c>IHttpClientFactory</c> with a bounded retry budget: transient failures
-/// (5xx / 408 / timeout / connection error) are retried per <see cref="IRetryPolicy"/>; permanent failures (other 4xx)
-/// are not. On success or terminal drop it reports to <see cref="IWebhookDeliveryLoggingService"/>; on exhaustion it logs and drops.
+/// (5xx / 429 / 408 / timeout / connection error) are retried per <see cref="IRetryPolicy"/>, waiting out a
+/// <c>Retry-After</c> up to <see cref="WebhookOptions.MaxRetryDelay"/>; permanent failures (other 4xx) are not.
+/// On success or terminal drop it reports to <see cref="IWebhookDeliveryLoggingService"/>; on exhaustion it logs and drops.
 /// </summary>
 internal sealed partial class HttpWebhookDispatcher(
     IHttpClientFactory httpClientFactory,
@@ -23,6 +24,7 @@ internal sealed partial class HttpWebhookDispatcher(
     ILogger<HttpWebhookDispatcher> logger)
 {
     private const int HttpRequestTimeout = 408;
+    private const int HttpTooManyRequests = 429;
     private readonly Dictionary<string, IWebhookSignatureIssuer> _issuers = signatureIssuers
         .GroupBy(issuer => issuer.Scheme, StringComparer.OrdinalIgnoreCase)
         .ToDictionary(group => group.Key, group => group.Last(), StringComparer.OrdinalIgnoreCase);
@@ -68,7 +70,7 @@ internal sealed partial class HttpWebhookDispatcher(
         while (true)
         {
             attempts++;
-            var (outcome, status) = await TrySendAsync(client, delivery, opt.RequestTimeout, cancellationToken);
+            var (outcome, status, retryAfter) = await TrySendAsync(client, delivery, opt.RequestTimeout, cancellationToken);
             if (status is not null)
                 lastStatus = status;
 
@@ -89,14 +91,16 @@ internal sealed partial class HttpWebhookDispatcher(
                         return await RecordAsync(delivery, WebhookDeliveryOutcome.Dropped, attempts, lastStatus, cancellationToken);
                     }
 
+                    // The server's Retry-After is a floor on the backoff; the max retry delay still bounds both.
+                    var wait = retryAfter is { } requested ? TimeSpan.FromTicks(Math.Min(Math.Max(requested.Ticks, delay.Value.Ticks), opt.MaxRetryDelay.Ticks)) : delay.Value;
                     LogRetrying(subscription.Url, eventType, attempts, status);
-                    await Task.Delay(delay.Value, timeProvider, cancellationToken);
+                    await Task.Delay(wait, timeProvider, cancellationToken);
                     break;
             }
         }
     }
 
-    private async ValueTask<(SendOutcome Outcome, int? StatusCode)> TrySendAsync(
+    private async ValueTask<(SendOutcome Outcome, int? StatusCode, TimeSpan? RetryAfter)> TrySendAsync(
         HttpClient client,
         Delivery delivery,
         TimeSpan timeout,
@@ -134,10 +138,10 @@ internal sealed partial class HttpWebhookDispatcher(
                 timeoutCts.Token);
             var status = (int)response.StatusCode;
             if (response.IsSuccessStatusCode)
-                return (SendOutcome.Success, status);
-            if (status >= 500 || status == HttpRequestTimeout)
-                return (SendOutcome.Transient, status);
-            return (SendOutcome.Permanent, status);
+                return (SendOutcome.Success, status, null);
+            if (status >= 500 || status is HttpRequestTimeout or HttpTooManyRequests)
+                return (SendOutcome.Transient, status, ReadRetryAfter(response));
+            return (SendOutcome.Permanent, status, null);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -145,17 +149,27 @@ internal sealed partial class HttpWebhookDispatcher(
         }
         catch (OperationCanceledException)
         {
-            return (SendOutcome.Transient, null); // per-attempt timeout
+            return (SendOutcome.Transient, null, null); // per-attempt timeout
         }
         catch (HttpRequestException ex) when (ex is OutboundAddressBlockedException
             || ex.InnerException is OutboundAddressBlockedException)
         {
-            return (SendOutcome.Permanent, null); // target resolved to a blocked (private) address — never retry
+            return (SendOutcome.Permanent, null, null); // target resolved to a blocked (private) address — never retry
         }
         catch (HttpRequestException)
         {
-            return (SendOutcome.Transient, null); // connection / protocol failure
+            return (SendOutcome.Transient, null, null); // connection / protocol failure
         }
+    }
+
+    /// <summary>The wait a response's <c>Retry-After</c> asks for, as delta-seconds or an HTTP-date; null when absent or unreadable, zero when the date has passed.</summary>
+    private TimeSpan? ReadRetryAfter(HttpResponseMessage response)
+    {
+        var header = response.Headers.RetryAfter;
+        if (header?.Delta is { } delta)
+            return delta < TimeSpan.Zero ? TimeSpan.Zero : delta;
+
+        return header?.Date is { } date ? TimeSpan.FromTicks(Math.Max((date - timeProvider.GetUtcNow()).Ticks, 0)) : null;
     }
 
     private async ValueTask<WebhookDeliveryOutcome> RecordAsync(Delivery delivery, WebhookDeliveryOutcome outcome, int attempts, int? statusCode, CancellationToken cancellationToken)

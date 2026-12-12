@@ -13,7 +13,7 @@ internal enum SendOutcome
     /// <summary>2xx response.</summary>
     Success,
 
-    /// <summary>Retryable failure — 5xx, 408, timeout, or connection error.</summary>
+    /// <summary>Retryable failure — 5xx, 429, 408, timeout, or connection error.</summary>
     Transient,
 
     /// <summary>Non-retryable failure — any other 4xx.</summary>
