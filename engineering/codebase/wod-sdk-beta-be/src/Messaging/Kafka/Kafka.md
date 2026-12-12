@@ -30,6 +30,7 @@ builder.Services.AddKafkaEventBus(o =>
 - **Ack**: `ctx.Acknowledge` → `StoreOffset` (offset committed by the auto-committer).
 - **Unsettled record** — when the pipeline cannot settle a record (its dead-letter produce failed, or an unparseable record's produce failed), the loop does **not** store the offset: it `Seek`s back to the record and waits `KafkaOptions.RedeliveryBackoff` (1 s), so the next poll returns the same record and a dead-letter outage stalls that record, not the consumer. Merely not storing the offset would not re-consume it, because the consumer's position has already moved on.
 - **Delivery count** — a re-produced record carries `wod-delivery-count`, the deliveries before it; Kafka has no counter of its own, so the header is the whole count. With `RouteByDestination = false` a retry rides the shared topic, and `wod-target-endpoint` makes every group but the failing one skip it.
+- **Delays and retries** — Kafka cannot hold a message until an instant, so `PublishOptions.Delay`, delayed and second-level retry and saga timeouts need `AddEfScheduledDelivery<TContext>()` (the store: [`../Reliability/Ef/Ef.md`](../Reliability/Ef/Ef.md)); without it a delayed publish throws and the host refuses to start.
 - **Message id** — a record with no `wod-message-id` header gets `kafka:{topic}:{partition}:{offset}`, so a re-consumed record keeps its id and the inbox dedupes it.
 - **DLQ (emulated)**: `ctx.DeadLetter` (retries exhausted) → re-produce the original message to `DeadLetterTopic`, then `StoreOffset` (advance past the poison message).
 

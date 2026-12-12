@@ -46,6 +46,7 @@ publish → exchange "wod.events" (topic, routing key = destination)
 - **Delivery count.** A re-sent message carries `wod-delivery-count`, the deliveries before it; the consumer reports
   that count plus its own redeliveries (the `redelivered` flag counts as one), and a retry is addressed to the failing
   endpoint's queue (`wod-target-endpoint`).
+- **Delays and retries.** RabbitMQ cannot hold a message until an instant, so `PublishOptions.Delay`, delayed and second-level retry and saga timeouts need `AddEfScheduledDelivery<TContext>()` (the store: [`../Reliability/Ef/Ef.md`](../Reliability/Ef/Ef.md)); without it a delayed publish throws and the host refuses to start.
 
 ## Capabilities
 
