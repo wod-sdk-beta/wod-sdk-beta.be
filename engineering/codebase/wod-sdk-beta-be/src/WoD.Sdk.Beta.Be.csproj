@@ -122,6 +122,8 @@
   <ItemGroup Label="Feature flags">
     <PackageReference Include="Microsoft.FeatureManagement.AspNetCore" />
     <PackageReference Include="OpenFeature" />
+    <PackageReference Include="OpenFeature.DependencyInjection" />
+    <PackageReference Include="OpenFeature.Hosting" />
   </ItemGroup>
 
   <!-- AI (src/Ai/) — Microsoft.Extensions.AI IChatClient/IEmbeddingGenerator seam + provider brokers.
@@ -134,6 +136,8 @@
     <PackageReference Include="ModelContextProtocol.AspNetCore" />
     <PackageReference Include="OllamaSharp" />
     <PackageReference Include="Microsoft.ML.Tokenizers" />
+    <PackageReference Include="Microsoft.ML.Tokenizers.Data.O200kBase" />
+    <PackageReference Include="Microsoft.ML.Tokenizers.Data.Cl100kBase" />
   </ItemGroup>
 
   <!-- Media — tabular document export (src/Media/Csv, src/Media/Excel). CsvHelper (MS-PL/Apache-2.0) + ClosedXML (MIT). -->

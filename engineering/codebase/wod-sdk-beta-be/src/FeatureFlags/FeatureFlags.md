@@ -1,6 +1,6 @@
 # FeatureFlags
 
-*Feature toggles via Microsoft.FeatureManagement (default) with an OpenFeature seam for vendor providers.*
+*Feature toggles via Microsoft.FeatureManagement (default) or any OpenFeature provider, behind one `IFeatureFlags`.*
 
 Namespace root: `WoD.Sdk.Beta.Be.FeatureFlags`.
 
@@ -9,7 +9,7 @@ Namespace root: `WoD.Sdk.Beta.Be.FeatureFlags`.
 | Folder | Surface | Role |
 |---|---|---|
 | `Core/` | `AddFeatureFlags()`, `IFeatureFlags` / `FeatureManagerAdapter` | Microsoft.FeatureManagement + vendor-neutral facade |
-| `OpenFeature/` | `AddOpenFeatureClient(clientName?)` | OpenFeature `IFeatureClient` seam for vendor SDKs |
+| `OpenFeature/` | `AddOpenFeatureFlags(configure)`, `OpenFeatureFeatureFlags`, `AddOpenFeatureClient(clientName?)` | `IFeatureFlags` over an OpenFeature `IFeatureClient`; vendor SDKs plug in as OpenFeature providers |
 
 ## Quickstart — config-driven flags
 
@@ -50,16 +50,35 @@ A disabled feature answers as missing (`404` / `AppErrorType.NotFound`), so dark
 ## Quickstart — OpenFeature (vendor providers)
 
 ```csharp
-builder.Services.AddOpenFeatureClient();
-// once at startup, wire the vendor provider:
-await Api.Instance.SetProviderAsync(new MyVendorProvider(apiKey));
+builder.Services.AddOpenFeatureFlags(openFeature => openFeature.AddProvider(_ => new MyVendorProvider(apiKey)));
 
-public sealed class Banner(IFeatureClient flags)
+public sealed class Banner(IFeatureFlags flags)      // the same call sites as the Microsoft.FeatureManagement path
 {
-    public Task<bool> ShowAsync() => flags.GetBooleanValueAsync("beta-banner", false);
+    public ValueTask<bool> ShowAsync(CancellationToken ct) => flags.IsEnabledAsync("beta-banner", ct);
 }
+app.MapGroup("/beta").RequireFeatures("beta-banner");   // 404 while the provider says off
 ```
+
+`AddOpenFeatureFlags(Action<OpenFeatureBuilder>)` sits on OpenFeature's own packages (`OpenFeature.DependencyInjection`,
+`OpenFeature.Hosting`, both `2.2.0`, matching `OpenFeature`). It calls `AddOpenFeature`, adds the hosted lifecycle (the provider is
+set when the host starts and shut down when it stops), keeps an `IFeatureClient` registered (OpenFeature's own, else
+`AddOpenFeatureClient`) and serves `IFeatureFlags` as `OpenFeatureFeatureFlags` (scoped), so `RequireFeatures`, the mediator
+feature gate and every `IFeatureFlags` consumer read the provider. `AddOpenFeatureClient` stays for code that takes `IFeatureClient`
+directly (variants, strings, numbers, objects).
+
+- **One provider per host.** OpenFeature wins over `AddFeatureFlags()` whichever is called first; `[FeatureGate]` and `IFeatureManager`
+  stay on Microsoft.FeatureManagement.
+- **Default is off.** `IsEnabledAsync` asks for a boolean with default `false`: a flag the provider does not know, a provider that is
+  not ready and an evaluation error all read as off, so the gate answers `404`, the same as a missing Microsoft.FeatureManagement flag.
+- **In-memory provider for tests.** `builder.AddProvider(_ => new InMemoryProvider(flags))`. In `OpenFeature.DependencyInjection` 2.2.0 the
+  `AddInMemoryProvider(Action<...>)` shortcut leaves the options' `HasDefaultProvider` false, so the provider is never set and every flag
+  reads as off with `ProviderNotReady`; use `AddProvider`.
+- OpenFeature's `Api.Instance` is process-wide: tests that set a provider must not run in parallel with each other.
+
+Tests: `Web.Tests/FeatureFlags/OpenFeatureFlagsTests.cs` (adapter, gate on either provider, registration order), `FeatureGateTests.cs`
+(Microsoft.FeatureManagement path).
 
 ## Roadmap (not yet built)
 
 Vendor adapters as OpenFeature providers: ConfigCat · LaunchDarkly · GrowthBook · Unleash · Esquio. Variant assignment + experiment tracking.
+Known and not changed here: `FeatureManagerAdapter` checks the token before the call only and is registered scoped.
