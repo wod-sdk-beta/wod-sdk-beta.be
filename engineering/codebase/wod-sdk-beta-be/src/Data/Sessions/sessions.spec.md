@@ -1,6 +1,6 @@
 # Data sessions
 
-*Last updated: 2026-12-12*
+*Last updated: 2026-12-13*
 
 ## Activation
 
@@ -49,6 +49,7 @@ savepoints do not collect actions, and callers must not register success actions
 Nested rollback discards its commit actions and runs its rollback actions. Nested completion moves
 both lists to the parent. A repeated key retains the shallowest surviving commit action.
 `OnRolledBack(action)` registers compensation for the current explicit unit.
+Library code that cannot own a session registers the same deferral with `context.OnCommittedAsync(action, key)`: it queues in its `InTransactionAsync` unit, forwards here when a session unit is open on the context, and is described in [context transactions](../EntityFrameworkCore/Transactions/transactions.md#commit-hooks).
 
 Hooks run after successful commit or rollback (and after the rollback in `DisposeAsync`), each with its own timeout and isolated exception handling.
 Hook failures are logged and counted; they never report a committed transaction as rolled back.

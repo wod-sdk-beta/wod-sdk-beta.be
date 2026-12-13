@@ -19,4 +19,7 @@ internal static partial class DataSessionLogExtensions
 
     [LoggerMessage(EventId = 3305, Level = LogLevel.Error, Message = "Restoring tracked entities after a rollback failed; the tracker was cleared")]
     public static partial void TrackerRestoreFailed(this ILogger logger, Exception exception);
+
+    [LoggerMessage(EventId = 3306, Level = LogLevel.Error, Message = "Library-unit commit hook failed; completed {Completed} of {Total}")]
+    public static partial void LibraryUnitHookFailed(this ILogger logger, Exception exception, int completed, int total);
 }

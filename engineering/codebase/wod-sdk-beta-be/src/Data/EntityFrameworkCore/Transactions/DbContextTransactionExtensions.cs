@@ -43,9 +43,11 @@ public static class DbContextTransactionExtensions
             return await RunInSavepointAsync(context, current, work, keep, cancellationToken).ConfigureAwait(false);
         }
         RefuseUnsavedChanges(context);
-        return await context.Database.CreateExecutionStrategy()
+        OwnedOutcome<T> outcome = await context.Database.CreateExecutionStrategy()
             .ExecuteAsync(token => RunOwnedAsync(context, work, keep, token), cancellationToken)
             .ConfigureAwait(false);
+        await DbContextCommitHookExtensions.RunAsync(context, outcome.Hooks).ConfigureAwait(false); // outside the strategy, so a strategy retry can never rerun an action
+        return outcome.Value;
     }
 
     /// <summary>Runs <paramref name="work"/> atomically; an exception rolls it back.</summary>
@@ -68,37 +70,46 @@ public static class DbContextTransactionExtensions
             cancellationToken).ConfigureAwait(false);
     }
 
-    private static async Task<T> RunOwnedAsync<T>(
+    private static async Task<OwnedOutcome<T>> RunOwnedAsync<T>(
         DbContext context, Func<CancellationToken, Task<T>> work, Func<T, bool>? keep, CancellationToken cancellationToken)
     {
         var checkpoint = ChangeTrackerCheckpoint.Capture(context);
-        await using IDbContextTransaction transaction = await context.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
-        T value;
+        LibraryUnitStack stack = LibraryUnitStack.For(context);
+        CommitHookFrame frame = stack.PushOwned();
         try
         {
-            value = await work(cancellationToken).ConfigureAwait(false);
-            if (keep is null || keep(value))
+            await using IDbContextTransaction transaction = await context.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+            T value;
+            try
             {
-                await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-                await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
-                return value;
+                value = await work(cancellationToken).ConfigureAwait(false);
+                if (keep is null || keep(value))
+                {
+                    await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+                    await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+                    return new OwnedOutcome<T>(value, frame.Take());
+                }
             }
-        }
-        catch
-        {
-            await TryAsync(() => transaction.RollbackAsync(CancellationToken.None)).ConfigureAwait(false);
-            RestoreOrClear(context, checkpoint);
-            throw;
-        }
-        try
-        {
-            await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+            catch
+            {
+                await TryAsync(() => transaction.RollbackAsync(CancellationToken.None)).ConfigureAwait(false);
+                RestoreOrClear(context, checkpoint);
+                throw;
+            }
+            try
+            {
+                await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+            }
+            finally
+            {
+                RestoreOrClear(context, checkpoint);
+            }
+            return new OwnedOutcome<T>(value, []);
         }
         finally
         {
-            RestoreOrClear(context, checkpoint);
+            stack.Pop(frame); // a rollback, a failure or an uncertain commit drops the actions with the frame
         }
-        return value;
     }
 
     private static async Task<T> RunInSavepointAsync<T>(
@@ -116,7 +127,10 @@ public static class DbContextTransactionExtensions
         string savepoint = "sdk_tx_" + Interlocked.Increment(ref _savepointSequence).ToString(CultureInfo.InvariantCulture);
         await transaction.CreateSavepointAsync(savepoint, cancellationToken).ConfigureAwait(false);
         var checkpoint = ChangeTrackerCheckpoint.Capture(context);
+        LibraryUnitStack stack = LibraryUnitStack.For(context);
+        CommitHookFrame frame = stack.PushJoined(context);
         T value;
+        bool kept = false;
         try
         {
             value = await work(cancellationToken).ConfigureAwait(false);
@@ -124,11 +138,12 @@ public static class DbContextTransactionExtensions
             {
                 await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
                 await transaction.ReleaseSavepointAsync(savepoint, cancellationToken).ConfigureAwait(false);
-                return value;
+                kept = true;
             }
         }
         catch
         {
+            stack.Pop(frame);
             await TryAsync(async () =>
             {
                 await transaction.RollbackToSavepointAsync(savepoint, CancellationToken.None).ConfigureAwait(false);
@@ -137,8 +152,14 @@ public static class DbContextTransactionExtensions
             RestoreOrClear(context, checkpoint);
             throw;
         }
+        if (kept)
+        {
+            await stack.MoveToParentAsync(frame).ConfigureAwait(false); // the parent frame, or the session that owns the transaction
+            return value;
+        }
         try
         {
+            stack.Pop(frame);
             await transaction.RollbackToSavepointAsync(savepoint, CancellationToken.None).ConfigureAwait(false);
             await transaction.ReleaseSavepointAsync(savepoint, CancellationToken.None).ConfigureAwait(false);
         }
@@ -154,14 +175,19 @@ public static class DbContextTransactionExtensions
     {
         RefuseUnsavedChanges(context);
         var checkpoint = ChangeTrackerCheckpoint.Capture(context);
+        LibraryUnitStack stack = LibraryUnitStack.For(context);
+        CommitHookFrame frame = stack.PushOwned();
+        CommitHook[] hooks = [];
         T value;
+        bool kept = false;
         try
         {
             value = await work(cancellationToken).ConfigureAwait(false);
             if (keep is null || keep(value))
             {
                 await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-                return value;
+                hooks = frame.Take(); // with no transaction, the save is the commit
+                kept = true;
             }
         }
         catch
@@ -169,7 +195,16 @@ public static class DbContextTransactionExtensions
             RestoreOrClear(context, checkpoint);
             throw;
         }
-        RestoreOrClear(context, checkpoint);
+        finally
+        {
+            stack.Pop(frame);
+        }
+        if (!kept)
+        {
+            RestoreOrClear(context, checkpoint);
+            return value;
+        }
+        await DbContextCommitHookExtensions.RunAsync(context, hooks).ConfigureAwait(false);
         return value;
     }
 
@@ -195,11 +230,14 @@ public static class DbContextTransactionExtensions
         }
     }
 
-    private static ILogger LoggerFor(DbContext context)
+    internal static ILogger LoggerFor(DbContext context)
     {
         var factory = ((IInfrastructure<IServiceProvider>)context).Instance.GetService(typeof(ILoggerFactory)) as ILoggerFactory;
         return factory?.CreateLogger(typeof(DbContextTransactionExtensions).FullName!) ?? NullLogger.Instance;
     }
+
+    /// <summary>The value a committed owned unit returns with the actions that now run, outside its execution strategy: a retry reruns the work, never an action.</summary>
+    private readonly record struct OwnedOutcome<T>(T Value, CommitHook[] Hooks);
 
     private static async Task TryAsync(Func<Task> cleanup)
     {

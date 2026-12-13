@@ -68,6 +68,7 @@ internal sealed class EfDataSession<TContext> : IDataSession where TContext : Db
                 }
                 _connectionString = _context.Database.GetDbConnection().ConnectionString;
                 _transaction = await _context.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+                DataSessionOwners.Register(_context, this); // lets a library unit on this context tell this transaction from one begun by hand
                 State = DataSessionState.Active;
             }
             else
@@ -365,6 +366,7 @@ internal sealed class EfDataSession<TContext> : IDataSession where TContext : Db
 
     private async ValueTask DisposeTransactionAsync()
     {
+        DataSessionOwners.Remove(_context, this); // the root unit settled: the transaction has no owner left
         IDbContextTransaction? transaction = _transaction;
         _transaction = null;
         if (transaction is null)
