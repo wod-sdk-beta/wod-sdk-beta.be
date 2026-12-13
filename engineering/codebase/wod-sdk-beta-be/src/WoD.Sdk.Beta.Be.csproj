@@ -118,6 +118,14 @@
     </EmbeddedResource>
   </ItemGroup>
 
+  <!-- Web/DataProtection/Postgres — the data_protection_keys migration set, embedded under its own prefix so no host's
+       default `Migrations/` set reads it; AddPostgresDataProtectionKeys registers it. -->
+  <ItemGroup Label="Web — PostgreSQL Data Protection key store migration set">
+    <EmbeddedResource Include="Web/DataProtection/Postgres/Migrations/**/*.sql">
+      <LogicalName>Web/DataProtection/Postgres/Migrations/%(RecursiveDir)%(Filename)%(Extension)</LogicalName>
+    </EmbeddedResource>
+  </ItemGroup>
+
   <!-- Feature flags (src/FeatureFlags/) — Microsoft.FeatureManagement default + OpenFeature vendor-neutral seam. -->
   <ItemGroup Label="Feature flags">
     <PackageReference Include="Microsoft.FeatureManagement.AspNetCore" />

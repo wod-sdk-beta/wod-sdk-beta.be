@@ -30,7 +30,7 @@ Each default below **MUST** key on a local run, never on `IsDevelopment()` alone
 | EF Core sensitive-data logging | `AddEntityFrameworkCore`, `AddPostgresPersistence` | `EnableSensitiveDataLogging`, `ConfigureDbContext` |
 | EF Core detailed errors | `AddEntityFrameworkCore`, `AddPostgresPersistence` | `EnableDetailedErrors`, `ConfigureDbContext` |
 | OpenAPI document endpoint | `UseApiDefaults` | `ExposeOpenApi` |
-| Data Protection without a key directory | `AddPersistentDataProtection` | `KeyDirectory` |
+| Data Protection without a key store (a key directory, or the PostgreSQL store of `AddPostgresDataProtectionKeys`) | `AddPersistentDataProtection` | `KeyDirectory`, `AddPostgresDataProtectionKeys` |
 
 - A product's own local-only convenience — an open allowlist, log-delivered sign-in codes, relaxed rate limits,
   polling instead of webhooks, SignalR detailed errors — **SHOULD** key on `IsLocalRun` too.

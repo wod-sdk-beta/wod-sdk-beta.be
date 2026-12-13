@@ -38,6 +38,8 @@
     <ProjectReference Include="../WoD.Sdk.Beta.Be.csproj" />
     <ProjectReference Include="../Testing/WoD.Sdk.Beta.Be.Testing.csproj" />
     <ProjectReference Include="../Testing.Integrations/WoD.Sdk.Beta.Be.Testing.Integrations.csproj" />
+    <!-- The PostgreSQL key store's migration set is linted and proven idempotent through the migrator harness. -->
+    <ProjectReference Include="../Testing.Data/WoD.Sdk.Beta.Be.Testing.Data.csproj" />
   </ItemGroup>
 
 </Project>

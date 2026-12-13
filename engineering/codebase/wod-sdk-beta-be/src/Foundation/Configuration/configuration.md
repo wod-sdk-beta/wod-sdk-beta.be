@@ -92,7 +92,7 @@ if (builder.IsLocalRun())                                   // or app.Environmen
 - `configuration.IsDeployed()` tells any runner-deployed host, whatever its .NET environment;
   `configuration.GetDeployEnvironment()` names its environment (`dev`, `prod`), trimmed and lowercase, or `null`.
 - The SDK keys its own local-only defaults on it: EF Core sensitive-data logging and detailed errors, the OpenAPI
-  endpoint and Data Protection without a key directory. Contract: [`LocalRun.standard.md`](LocalRun.standard.md).
+  endpoint and Data Protection without a key store (a key directory or the PostgreSQL key store). Contract: [`LocalRun.standard.md`](LocalRun.standard.md).
 
 ## Config check
 
