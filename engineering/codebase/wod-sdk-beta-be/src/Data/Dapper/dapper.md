@@ -41,6 +41,14 @@ PostgreSQL `IHasXmin` reads explicitly select `xmin`. Insert/update property lis
 store-generated column. Insert does not refresh its value: re-read before EF attachment.
 The scalar Dapper-read → attach unchanged → mutate → EF-save path is tested against PostgreSQL.
 
+The SQL a repository generates is built once per repository, not per call: the insert column list, the update `SET` list, the token predicates and the read columns
+(the insert and update lists on first use, so an overridden `ExcludedOnInsert` / `ExcludedOnUpdate` may read state its own constructor sets).
+`CreateRangeAsync` sends multi-row `INSERT … VALUES (…), (…)` statements — at most 1,000 rows and 65,535 bound parameters each, so 2,000 rows of 100 columns go in
+chunks of 655 — instead of one statement per row. A counter concurrency token may be a nullable integer (`int?`, `uint?`, `long?`); a row stored as NULL
+still updates and deletes: the check reads `counter IS NOT DISTINCT FROM @Counter` (so NULL matches NULL, never another value) and the update sets
+`counter = COALESCE(counter, 0) + 1`, so a NULL counter counts as 0 and becomes 1 on the first update. A non-nullable counter keeps `counter = @Counter` and `counter + 1`.
+`IS NOT DISTINCT FROM` needs PostgreSQL or SQL Server 2022 and later; SQL Server before 2022 needs a non-nullable counter.
+
 Every generated write returns a `Result`; `CreateAsync`, `CreateRangeAsync` and `UpdateAsync` run the entity's `IValidator<TEntity>` first and return its `ValidationError` without writing
 ([write guard](Repositories/repositories.md#write-guard)).
 

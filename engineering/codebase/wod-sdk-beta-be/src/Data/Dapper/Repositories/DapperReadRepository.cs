@@ -30,6 +30,8 @@ internal sealed class DapperReadRepository<TEntity, TId> : IReadRepository<TEnti
     private readonly ITenantContext? _tenantContext;
     private readonly IDataSession? _session;
     private readonly Func<bool> _includeSoftDeleted;
+    private readonly string _readColumns;
+    private readonly string _softDeleteClause;
 
     /// <summary>Initializes a read-only repository that excludes logically deleted rows.</summary>
     /// <param name="connectionFactory">The connection factory used for every read.</param>
@@ -81,6 +83,8 @@ internal sealed class DapperReadRepository<TEntity, TId> : IReadRepository<TEnti
             specs?.Find(typeof(TEntity)),
             naming,
             specOptions?.Value.Unsupported ?? UnsupportedSpecMode.Throw);
+        _readColumns = BuildReadColumns(Map);
+        _softDeleteClause = Map.SoftDelete is { } softDelete ? $" AND {softDelete.Column} IS NULL" : string.Empty;
     }
 
     /// <summary>Gets the table and column mapping every generated statement is built from.</summary>
@@ -97,17 +101,11 @@ internal sealed class DapperReadRepository<TEntity, TId> : IReadRepository<TEnti
     /// <summary>Gets the tenant the current scope restricts rows to, or null for a table with no tenant column or an unscoped system operation.</summary>
     internal string? CurrentTenantId => Map.Tenant is null ? null : _tenantContext?.TenantId;
 
-    /// <summary>
-    /// The select list: every mapped column aliased to its property under a registered spec, else <c>*</c>, which the
-    /// snake_case convention maps; PostgreSQL's <c>xmin</c> is selected explicitly either way.
-    /// </summary>
-    private string ReadColumns => Map.ExplicitReads
-        ? string.Join(", ", Map.Columns.Select(column => $"{column.Column} AS \"{column.Property.Name}\""))
-        : Map.Token is { Kind: ConcurrencyTokenKind.Xmin } xmin ? $"*, xmin AS \"{xmin.Column.Property.Name}\"" : "*";
+    /// <summary>The select list, built once: <see cref="BuildReadColumns"/> of the mapping.</summary>
+    private string ReadColumns => _readColumns;
 
-    private string SoftDeletePredicate => Map.SoftDelete is { } softDelete && !_includeSoftDeleted()
-        ? $" AND {softDelete.Column} IS NULL"
-        : string.Empty;
+    /// <summary>The live-rows condition, built once; empty for a table without soft delete or while the owner includes deleted rows.</summary>
+    private string SoftDeletePredicate => _softDeleteClause.Length > 0 && !_includeSoftDeleted() ? _softDeleteClause : string.Empty;
 
     private string TenantIdParameter => SqlNamingMapper.Par(Map.Tenant!.Property.Name, _naming.ParameterCase);
 
@@ -161,6 +159,14 @@ internal sealed class DapperReadRepository<TEntity, TId> : IReadRepository<TEnti
         return await lease.Connection.ExecuteScalarAsync<int>(
             new CommandDefinition(sql, ParamsForTenant(tenantId), transaction: lease.Transaction, cancellationToken: cancellationToken)).ConfigureAwait(false);
     }
+
+    /// <summary>
+    /// The select list: every mapped column aliased to its property under a registered spec, else <c>*</c>, which the
+    /// snake_case convention maps; PostgreSQL's <c>xmin</c> is selected explicitly either way.
+    /// </summary>
+    private static string BuildReadColumns(DapperTableModel map) => map.ExplicitReads
+        ? string.Join(", ", map.Columns.Select(column => $"{column.Column} AS \"{column.Property.Name}\""))
+        : map.Token is { Kind: ConcurrencyTokenKind.Xmin } xmin ? $"*, xmin AS \"{xmin.Column.Property.Name}\"" : "*";
 
     /// <summary>Opens the connection a statement runs on: the session's when one is registered, else a fresh one.</summary>
     internal async ValueTask<DataConnectionLease> OpenConnectionAsync(CancellationToken cancellationToken)

@@ -33,7 +33,9 @@ await app.Services.MigrateBespokeOnStartupAsync(app.Lifetime.ApplicationStopping
 
 - Matches `Microsoft.Extensions.Caching.SqlServer`: absolute, relative and sliding expiration; a relative absolute wins
   over a fixed one; a fixed one in the past throws; the sliding window never passes the absolute one.
-- A read never returns an expired row. A read or `Refresh` of a sliding entry moves its expiry in the same statement.
+- A read never returns an expired row. A read or `Refresh` of a sliding entry moves its expiry in the same statement, but only once a tenth of the
+  window has passed since the entry's last slide (`expires_at <= now + window - window / 10`, so a read at exactly a tenth already slides), so a hot key writes at most ten times per window, not on every read.
+  The clock stays the registered `TimeProvider`, not the server's.
 - `Set` upserts (`ON CONFLICT … DO UPDATE`), so hosts writing one key at once never fail; the last commit wins.
 - Every value is a parameter; schema and table are validated identifiers, quoted.
 - Expiry reads the registered `TimeProvider`, so tests drive it with `FakeTimeProvider`.

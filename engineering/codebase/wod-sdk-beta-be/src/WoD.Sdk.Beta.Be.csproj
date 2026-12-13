@@ -47,6 +47,8 @@
     <InternalsVisibleTo Include="WoD.Sdk.Beta.Be.Migrations.Tests" />
     <!-- The comms suite swaps the MailKit SMTP client for a recording one, so no SMTP server runs. -->
     <InternalsVisibleTo Include="WoD.Sdk.Beta.Be.Foundation.Tests" />
+    <!-- The data suite drives the internal Dapper insert batcher and token-type rules directly. -->
+    <InternalsVisibleTo Include="WoD.Sdk.Beta.Be.Data.Tests" />
   </ItemGroup>
 
   <!-- The web-free data-contracts seam (IDbConnectionFactory, entity/repository interfaces). Referencing it

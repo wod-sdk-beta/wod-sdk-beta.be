@@ -23,9 +23,13 @@ namespace WoD.Sdk.Beta.Be.Data.Dapper.Repositories;
 ///     columns out of writes, and declares the token, soft-delete and tenant properties; reads then alias every column
 ///   - concurrency tokens guard <see cref="UpdateAsync"/> and <see cref="DeleteAsync"/>: a counter is checked and
 ///     incremented, a stamp checked and replaced, PostgreSQL <c>xmin</c> and SQL Server rowversion checked and read back;
-///     a stale token raises <see cref="ConcurrencyConflictException"/>
+///     a stale token raises <see cref="ConcurrencyConflictException"/>; a nullable counter stored as NULL still matches (<c>IS NOT DISTINCT FROM</c>)
+///     and counts as 0 on its first update
 ///   - when an <see cref="ITenantContext"/> is available, tenant-owned rows (a string tenant property) are stamped and
 ///     restricted to the current tenant; no tenant means an explicit unscoped system operation
+///   - the insert column list, update assignments, token predicates and read columns are built once per repository, not per call; the two that follow
+///     <see cref="ExcludedOnInsert"/> / <see cref="ExcludedOnUpdate"/> are built on first use, so an override may read state its own constructor sets
+///   - <see cref="CreateRangeAsync"/> inserts in multi-row statements of at most 1,000 rows and 65,535 parameters, not one statement per row
 ///   - a soft-delete property turns deletes into <c>SET deleted_at</c> and keeps updates off deleted rows, as EF does;
 ///     <see cref="PurgeByIdAsync"/> removes physically
 ///   - an update or delete that finds no live row returns a <see cref="AppErrorType.NotFound"/> failure; a stale token
@@ -43,6 +47,11 @@ public class DapperRepository<TEntity, TId> : IRepository<TEntity, TId>
     /// <summary>The read half, shared with the read-only Dapper repository, so reads are written once.</summary>
     private readonly DapperReadRepository<TEntity, TId> _reads;
     private readonly DapperTableModel _map;
+    private readonly Lazy<InsertPlan> _insert;
+    private readonly Lazy<string> _updateAssignments;
+    private readonly string _tokenPredicates;
+    private readonly string _xminReturning;
+    private readonly string _rowVersionOutput;
 
     /// <summary>The connection factory used for every operation.</summary>
     protected IDbConnectionFactory ConnectionFactory { get; }
@@ -110,6 +119,11 @@ public class DapperRepository<TEntity, TId> : IRepository<TEntity, TId>
         TenantContext = tenantContext;
         _reads = new DapperReadRepository<TEntity, TId>(connectionFactory, naming, tenantContext, session, specs, specOptions, () => IncludeSoftDeleted);
         _map = _reads.Map;
+        _tokenPredicates = TokenPredicatesOf(_map);
+        _xminReturning = _map.Token is { Kind: ConcurrencyTokenKind.Xmin } ? " RETURNING xmin::text::bigint" : string.Empty;
+        _rowVersionOutput = _map.Token is { Kind: ConcurrencyTokenKind.RowVersion } token ? $" OUTPUT INSERTED.{token.Column.Column}" : string.Empty;
+        _insert = new Lazy<InsertPlan>(BuildInsert, LazyThreadSafetyMode.ExecutionAndPublication);
+        _updateAssignments = new Lazy<string>(BuildUpdateAssignments, LazyThreadSafetyMode.ExecutionAndPublication);
     }
 
     /// <summary>Property names omitted from <c>INSERT</c> column lists (identity / store-generated columns). Default: none.</summary>
@@ -156,7 +170,7 @@ public class DapperRepository<TEntity, TId> : IRepository<TEntity, TId>
         PrepareInsert(entity);
         await using var lease = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await lease.Connection.ExecuteAsync(
-            new CommandDefinition(InsertSql, WriteParameters(entity), transaction: lease.Transaction, cancellationToken: cancellationToken)).ConfigureAwait(false);
+            new CommandDefinition(_insert.Value.Sql, WriteParameters(entity), transaction: lease.Transaction, cancellationToken: cancellationToken)).ConfigureAwait(false);
         return Result<TEntity>.Ok(entity);
     }
 
@@ -174,10 +188,25 @@ public class DapperRepository<TEntity, TId> : IRepository<TEntity, TId>
         foreach (var entity in list)
             PrepareInsert(entity);
 
+        var plan = _insert.Value;
         await using var lease = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
-        // Dapper executes the command once per element when passed an enumerable.
-        await lease.Connection.ExecuteAsync(
-            new CommandDefinition(InsertSql, list.Select(WriteParameters).ToList(), transaction: lease.Transaction, cancellationToken: cancellationToken)).ConfigureAwait(false);
+        foreach (var (offset, count) in DapperInsertBatcher.Chunk(list.Count, plan.Columns.Length))
+        {
+            var parameters = new DynamicParameters();
+            for (var row = 0; row < count; row++)
+            {
+                for (var column = 0; column < plan.Columns.Length; column++)
+                    parameters.Add(DapperInsertBatcher.ParameterName(row, column), Widen(plan.Columns[column].Property.GetValue(list[offset + row])));
+            }
+
+            await lease.Connection.ExecuteAsync(
+                new CommandDefinition(
+                    plan.Prefix + DapperInsertBatcher.ValueRows(count, plan.Columns.Length),
+                    parameters,
+                    transaction: lease.Transaction,
+                    cancellationToken: cancellationToken)).ConfigureAwait(false);
+        }
+
         return Result.Ok();
     }
 
@@ -193,7 +222,7 @@ public class DapperRepository<TEntity, TId> : IRepository<TEntity, TId>
             _map.Tenant!.Property.SetValue(entity, tenantId);
 
         var tenantPredicate = tenantId is null ? string.Empty : $" AND {TenantIdColumn} = @{_map.Tenant!.Property.Name}";
-        var sql = $"UPDATE {Table} SET {UpdateAssignments}{RowVersionOutput} WHERE {IdColumn} = @{IdProperty}{TokenPredicates}{tenantPredicate}{LivePredicate}{XminReturning}";
+        var sql = $"UPDATE {Table} SET {_updateAssignments.Value}{_rowVersionOutput} WHERE {IdColumn} = @{IdProperty}{_tokenPredicates}{tenantPredicate}{LivePredicate}{_xminReturning}";
         var stamp = _map.Token is { Kind: ConcurrencyTokenKind.Stamp } ? Guid.NewGuid().ToString("N") : null;
         await using var lease = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         var command = new CommandDefinition(sql, TokenParameters(entity, stamp), transaction: lease.Transaction, cancellationToken: cancellationToken);
@@ -253,7 +282,7 @@ public class DapperRepository<TEntity, TId> : IRepository<TEntity, TId>
         }
 
         parameters.Add(SoftDeletedAtParameter, Clock.GetUtcNow());
-        var sql = RemoveSql($"{IdColumn} = @{IdProperty}{TokenPredicates}{tenantPredicate}", "@" + SoftDeletedAtParameter);
+        var sql = RemoveSql($"{IdColumn} = @{IdProperty}{_tokenPredicates}{tenantPredicate}", "@" + SoftDeletedAtParameter);
         await using var lease = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         var affected = await lease.Connection.ExecuteAsync(
             new CommandDefinition(sql, parameters, transaction: lease.Transaction, cancellationToken: cancellationToken)).ConfigureAwait(false);
@@ -329,53 +358,48 @@ public class DapperRepository<TEntity, TId> : IRepository<TEntity, TId>
             token.Column.Property.SetValue(entity, Guid.NewGuid().ToString("N"));
     }
 
-    private string InsertSql
+    /// <summary>The insert statement shapes: the columns written, the single-row statement and the multi-row statement's head.</summary>
+    private sealed record InsertPlan(DapperColumnModel[] Columns, string Sql, string Prefix);
+
+    private InsertPlan BuildInsert()
     {
-        get
-        {
-            var columns = _map.Columns.Where(column => !column.InsertExcluded && !ExcludedOnInsert.Contains(column.Property.Name)).ToArray();
-            var columnList = string.Join(", ", columns.Select(column => column.Column));
-            var valueList = string.Join(", ", columns.Select(column => "@" + column.Property.Name)); // Dapper binds @PropertyName from the entity
-            return $"INSERT INTO {Table} ({columnList}) VALUES ({valueList})";
-        }
+        var columns = _map.Columns.Where(column => !column.InsertExcluded && !ExcludedOnInsert.Contains(column.Property.Name)).ToArray();
+        var prefix = $"INSERT INTO {Table} ({string.Join(", ", columns.Select(column => column.Column))}) VALUES ";
+        var valueList = string.Join(", ", columns.Select(column => "@" + column.Property.Name)); // Dapper binds @PropertyName from the entity
+        return new InsertPlan(columns, $"{prefix}({valueList})", prefix);
     }
 
     /// <summary>The <c>SET</c> list: every updatable column, with a counter incremented in place and a stamp replaced.</summary>
-    private string UpdateAssignments
+    private string BuildUpdateAssignments()
     {
-        get
+        var token = _map.Token;
+        var assignments = _map.Columns
+            .Where(column => !column.UpdateExcluded
+                && !ExcludedOnUpdate.Contains(column.Property.Name)
+                && column.Property.Name != IdProperty
+                && column != token?.Column)
+            .Select(column => $"{column.Column} = @{column.Property.Name}");
+        return string.Join(", ", token switch
         {
-            var token = _map.Token;
-            var assignments = _map.Columns
-                .Where(column => !column.UpdateExcluded
-                    && !ExcludedOnUpdate.Contains(column.Property.Name)
-                    && column.Property.Name != IdProperty
-                    && column != token?.Column)
-                .Select(column => $"{column.Column} = @{column.Property.Name}");
-            return string.Join(", ", token switch
-            {
-                { Kind: ConcurrencyTokenKind.Counter } counter => assignments.Append($"{counter.Column.Column} = {counter.Column.Column} + 1"),
-                { Kind: ConcurrencyTokenKind.Stamp } stamp => assignments.Append($"{stamp.Column.Column} = @NewStamp"),
-                _ => assignments,
-            });
-        }
+            { Kind: ConcurrencyTokenKind.Counter } counter when AllowsNull(counter.Column) => assignments.Append($"{counter.Column.Column} = COALESCE({counter.Column.Column}, 0) + 1"),
+            { Kind: ConcurrencyTokenKind.Counter } counter => assignments.Append($"{counter.Column.Column} = {counter.Column.Column} + 1"),
+            { Kind: ConcurrencyTokenKind.Stamp } stamp => assignments.Append($"{stamp.Column.Column} = @NewStamp"),
+            _ => assignments,
+        });
     }
 
     /// <summary>The <c>WHERE</c> condition the token adds: the row still carries the token the entity was read with.</summary>
-    private string TokenPredicates => _map.Token switch
+    /// <remarks>A nullable counter compares with <c>IS NOT DISTINCT FROM</c>, so a row stored as NULL still matches the NULL the entity was read with; <c>= NULL</c> never does.</remarks>
+    private static string TokenPredicatesOf(DapperTableModel map) => map.Token switch
     {
         { Kind: ConcurrencyTokenKind.Xmin } => " AND xmin::text::bigint = @XminToken",
+        { Kind: ConcurrencyTokenKind.Counter } counter when AllowsNull(counter.Column) => $" AND {counter.Column.Column} IS NOT DISTINCT FROM @{counter.Column.Property.Name}",
         { } token => $" AND {token.Column.Column} = @{token.Column.Property.Name}",
         null => string.Empty,
     };
 
-    /// <summary>PostgreSQL reads the new <c>xmin</c> back; a stale token returns no row.</summary>
-    private string XminReturning => _map.Token is { Kind: ConcurrencyTokenKind.Xmin } ? " RETURNING xmin::text::bigint" : string.Empty;
-
-    /// <summary>SQL Server reads the new rowversion back; a stale token outputs no row.</summary>
-    private string RowVersionOutput => _map.Token is { Kind: ConcurrencyTokenKind.RowVersion } token
-        ? $" OUTPUT INSERTED.{token.Column.Column}"
-        : string.Empty;
+    /// <summary>Whether the column's property is a <see cref="Nullable{T}"/>, so the table may store NULL in it.</summary>
+    private static bool AllowsNull(DapperColumnModel column) => Nullable.GetUnderlyingType(column.Property.PropertyType) is not null;
 
     /// <summary>The entity itself, or its values when a token or an unsigned column needs parameters of its own.</summary>
     private object TokenParameters(TEntity entity, string? newStamp)
@@ -398,17 +422,20 @@ public class DapperRepository<TEntity, TId> : IRepository<TEntity, TId>
         var parameters = new DynamicParameters();
         foreach (var column in _map.Columns)
         {
-            parameters.Add(column.Property.Name, column.Property.GetValue(entity) switch
-            {
-                uint value => (long)value,
-                ushort value => (int)value,
-                ulong value => (decimal)value,
-                var value => value,
-            });
+            parameters.Add(column.Property.Name, Widen(column.Property.GetValue(entity)));
         }
 
         return parameters;
     }
+
+    /// <summary>The value, with an unsigned number widened to a signed type every provider accepts.</summary>
+    private static object? Widen(object? value) => value switch
+    {
+        uint number => (long)number,
+        ushort number => (int)number,
+        ulong number => (decimal)number,
+        _ => value,
+    };
 
     private void AddXminToken(DynamicParameters parameters, TEntity entity)
     {
@@ -416,9 +443,9 @@ public class DapperRepository<TEntity, TId> : IRepository<TEntity, TId>
             parameters.Add("XminToken", (long)(uint)xmin.Column.Property.GetValue(entity)!);
     }
 
-    /// <summary>The counter plus one, in the counter's own type (uint, int or long).</summary>
+    /// <summary>The counter plus one, in the counter's own type (uint, int or long, nullable or not); a null counter becomes 1.</summary>
     private static object Increment(object? counter, Type type)
-        => Convert.ChangeType(Convert.ToInt64(counter, CultureInfo.InvariantCulture) + 1, type, CultureInfo.InvariantCulture);
+        => Convert.ChangeType(Convert.ToInt64(counter, CultureInfo.InvariantCulture) + 1, Nullable.GetUnderlyingType(type) ?? type, CultureInfo.InvariantCulture);
 
     private static ConcurrencyConflictException Conflict(TEntity entity) => new(typeof(TEntity), entity.Id);
 }

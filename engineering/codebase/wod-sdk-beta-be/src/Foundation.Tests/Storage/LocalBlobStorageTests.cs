@@ -25,6 +25,50 @@ public sealed class LocalBlobStorageTests : IDisposable
         listed.Should().Equal("avatars/u1.png");
     }
 
+    [Fact]
+    public async Task ListAsync_ShouldNotEnumerateOutsideThePrefixDirectory()
+    {
+        if (OperatingSystem.IsWindows())
+            return;   // the sealed sibling needs a Unix permission mode
+
+        var blobs = new LocalFileBlobRepository(_root);
+        await blobs.SaveAsync("avatars/u1.png", new MemoryStream(Encoding.UTF8.GetBytes("a")));
+        var sibling = Path.Combine(_root, "sealed");
+        Directory.CreateDirectory(sibling);
+        await File.WriteAllTextAsync(Path.Combine(sibling, "secret.txt"), "s");
+        File.SetUnixFileMode(sibling, UnixFileMode.None);
+        try
+        {
+            var listed = new List<string>();
+            await foreach (var blob in blobs.ListAsync("avatars/"))
+                listed.Add(blob.Path);
+
+            var absent = new List<string>();
+            await foreach (var blob in blobs.ListAsync("nothing/here/"))
+                absent.Add(blob.Path);
+
+            listed.Should().Equal("avatars/u1.png");
+            absent.Should().BeEmpty();
+        }
+        finally
+        {
+            File.SetUnixFileMode(sibling, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+    }
+
+    [Fact]
+    public async Task OpenReadAsync_ShouldReturnNull_ForAMissingFile()
+    {
+        var blobs = new LocalFileBlobRepository(_root);
+        await blobs.SaveAsync("avatars/u1.png", new MemoryStream(Encoding.UTF8.GetBytes("a")));
+
+        (await blobs.OpenReadAsync("avatars/missing.png")).Should().BeNull();
+        (await blobs.OpenReadAsync("no-such-folder/missing.png")).Should().BeNull();
+        (await blobs.OpenReadAsync("avatars")).Should().BeNull("a folder is no blob");
+        await using var present = await blobs.OpenReadAsync("avatars/u1.png");
+        present.Should().NotBeNull();
+    }
+
     [Theory]
     [InlineData(null, null)]
     [InlineData("  ", null)]

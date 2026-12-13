@@ -175,7 +175,7 @@ publication was recorded in the adoption track. Consumer upgrades are separate.
 | `WoD.Sdk.Beta.Be.Data.EntityFrameworkCore` | `AppDbContextBase` + `AddEntityFrameworkCore<TContext>` (pooling + config scanner) | scaffold |
 | `WoD.Sdk.Beta.Be.Data.Specs` | provider-neutral `EntitySpec` (table, key, columns, indexes, concurrency kinds, soft delete, tenant) + `IEntitySpecConfiguration<T>` + `EntitySpecRegistry`; `AddEntitySpecs`; `Data:Specs:Unsupported` Throw/Skip | implemented (mono-lib, unreleased) |
 | `WoD.Sdk.Beta.Be.Data.EntityFrameworkCore.Specs` | `ApplyEntitySpecs` EF mapper; `AppDbContextBase` applies registered specs and rotates stamp tokens | implemented (mono-lib, unreleased) |
-| `WoD.Sdk.Beta.Be.Data.Dapper.Repositories` (specs) | `DapperRepository` reads a registered `EntitySpec`: renamed table/columns, ignored and store-written properties, all four token kinds | implemented (mono-lib, unreleased) |
+| `WoD.Sdk.Beta.Be.Data.Dapper.Repositories` (specs) | `DapperRepository` reads a registered `EntitySpec`: renamed table/columns, ignored and store-written properties, all four token kinds (a counter may be a nullable integer); SQL built once per repository, `CreateRangeAsync` in multi-row chunks | implemented (mono-lib, unreleased) |
 | `WoD.Sdk.Beta.Be.Data.EntityFrameworkCore.SqlServer` | `UseSqlServerConventional` — retry-on-failure (6×), 30s command timeout | scaffold |
 | `WoD.Sdk.Beta.Be.Data.EntityFrameworkCore.Postgres` | `UseNpgsqlConventional` — retry + NpgsqlDataSource overload for enum mapping; `AddNpgsqlDataSource`; `MapEnums(style, nsFilter, …, assemblies)` (reflection bulk enum registration via casing engine, kills double-registry) + `CaseStyleNameTranslator`; `ApplyNpgsqlConventions` (xmin token) | scaffold |
 | `WoD.Sdk.Beta.Be.Data.EntityFrameworkCore.MySql` | `UseMySqlConventional` — Pomelo + AutoDetect server version | scaffold |
@@ -205,7 +205,7 @@ publication was recorded in the adoption track. Consumer upgrades are separate.
 | `WoD.Sdk.Beta.Be.Caching.Hybrid` | `AddHybridCaching`, `ICacheRepository`, cache key builder and HybridCache adapter | shipped (mono-lib; distributed invalidation remains) |
 | `WoD.Sdk.Beta.Be.Caching.Memory` | `AddInMemoryCaching`, `AddMemoryCacheTags` | shipped (mono-lib; tags evict a group of entries; distributed invalidation lives in `Caching/Invalidation`) |
 | `WoD.Sdk.Beta.Be.Caching.Redis` | `AddRedisDistributedCache` as the optional L2 backend | shipped (mono-lib; distributed invalidation remains) |
-| `WoD.Sdk.Beta.Be.Caching.Postgres` | `AddPostgresDistributedCache` — a PostgreSQL table as `IDistributedCache` and HybridCache L2 (SQL Server cache semantics, upsert, `SKIP LOCKED` sweep job), host section `Caching:Postgres`, its table from the `distributed_cache` migration set | implemented (mono-lib, unreleased) |
+| `WoD.Sdk.Beta.Be.Caching.Postgres` | `AddPostgresDistributedCache` — a PostgreSQL table as `IDistributedCache` and HybridCache L2 (SQL Server cache semantics, upsert, `SKIP LOCKED` sweep job; a sliding read writes once per tenth of the window), host section `Caching:Postgres`, its table from the `distributed_cache` migration set | implemented (mono-lib, unreleased) |
 | `WoD.Sdk.Beta.Be.Caching.SqlServer` | SQL Server as L2 backend | planned |
 | `WoD.Sdk.Beta.Be.Caching.Cosmos` | Cosmos as L2 backend | planned |
 | `WoD.Sdk.Beta.Be.Caching.FusionCache` | FusionCache as alt | planned |

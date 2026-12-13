@@ -44,6 +44,11 @@ public sealed class DataTestDbContext(DbContextOptions<DataTestDbContext> option
             entity.ToTable(VersionedWidget.TableName);
             entity.HasKey(widget => widget.Id);
         });
+        modelBuilder.Entity<CountedWidget>(entity =>
+        {
+            entity.ToTable(CountedWidget.TableName);
+            entity.HasKey(widget => widget.Id);
+        });
         modelBuilder.Entity<XminWidget>(entity =>
         {
             entity.ToTable(XminWidget.TableName);

@@ -9,7 +9,8 @@ namespace WoD.Sdk.Beta.Be.Caching.Postgres;
 /// <remarks>
 ///   - follows <c>Microsoft.Extensions.Caching.SqlServer</c>: absolute, relative and sliding expiration, the sliding window capped by the absolute one;
 ///     an entry set without any expiration slides by <see cref="PostgresDistributedCacheOptions.DefaultSlidingExpiration"/>
-///   - a read never returns an expired row; a read or <see cref="Refresh"/> of a sliding entry moves its expiry, in the same statement
+///   - a read never returns an expired row; a read or <see cref="Refresh"/> of a sliding entry moves its expiry, in the same statement,
+///     but only once a tenth of the window has passed since the last slide, so a hot key does not write on every read
 ///   - a set upserts, so concurrent writers on any host never fail on the key; the last commit wins
 ///   - the clock is the registered <see cref="TimeProvider"/>, so tests drive expiry; every value travels as a parameter
 ///   - the table comes from the <c>distributed_cache</c> migration set; the cache never creates it
@@ -50,6 +51,7 @@ public sealed class PostgresDistributedCache : IDistributedCache
               AND expires_at >= @now
               AND sliding_expiration IS NOT NULL
               AND (absolute_expiration IS NULL OR absolute_expiration <> expires_at)
+              AND expires_at <= @now + sliding_expiration - sliding_expiration / 10
             """;
         _refreshSql = slide;
         _getSql = $"""

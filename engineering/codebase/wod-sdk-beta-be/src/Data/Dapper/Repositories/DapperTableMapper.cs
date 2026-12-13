@@ -92,14 +92,17 @@ internal static class DapperTableMapper
         return null;
     }
 
-    private static bool Fits(ConcurrencyTokenKind kind, Type type) => kind switch
+    /// <summary>Whether a property of <paramref name="type"/> can carry a token of <paramref name="kind"/>; only a counter may be nullable.</summary>
+    internal static bool Fits(ConcurrencyTokenKind kind, Type type) => kind switch
     {
-        ConcurrencyTokenKind.Counter => type == typeof(uint) || type == typeof(int) || type == typeof(long),
+        ConcurrencyTokenKind.Counter => IsCounterType(Nullable.GetUnderlyingType(type) ?? type),
         ConcurrencyTokenKind.Xmin => type == typeof(uint),
         ConcurrencyTokenKind.RowVersion => type == typeof(byte[]),
         ConcurrencyTokenKind.Stamp => type == typeof(string),
         _ => false,
     };
+
+    private static bool IsCounterType(Type type) => type == typeof(uint) || type == typeof(int) || type == typeof(long);
 
     /// <summary>Compares specs by reference and naming by value, so one registry's spec maps once per casing.</summary>
     private sealed class KeyComparer : IEqualityComparer<(Type Entity, EntitySpec? Spec, SqlNamingOptions Naming)>

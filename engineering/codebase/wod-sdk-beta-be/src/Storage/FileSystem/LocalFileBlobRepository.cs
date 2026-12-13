@@ -9,7 +9,8 @@ namespace WoD.Sdk.Beta.Be.Storage.FileSystem;
 /// paths map to files under the root; all access is traversal-guarded so a path can never escape the root.
 /// Content types are not persisted (the local file store has nowhere to keep them). Thread-safe.
 /// A save writes a temporary file and swaps it in with one rename, so a crash or a cancelled upload never leaves
-/// a partial blob; listings skip the temporary files.
+/// a partial blob; listings skip the temporary files. A read opens the file directly, so a blob removed between a check and
+/// the open reads as missing, not as an error; a listing starts at the prefix's directory and never walks its siblings.
 /// </summary>
 public sealed class LocalFileBlobRepository : IBlobRepository
 {
@@ -37,10 +38,15 @@ public sealed class LocalFileBlobRepository : IBlobRepository
     public Task<Stream?> OpenReadAsync(string path, CancellationToken cancellationToken = default)
     {
         var fullPath = BlobStoragePathMapper.ResolveUnderRoot(_root, path);
-        Stream? stream = File.Exists(fullPath)
-            ? new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read)
-            : null;
-        return Task.FromResult(stream);
+        try
+        {
+            return Task.FromResult<Stream?>(new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read));
+        }
+        catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException
+            || (exception is UnauthorizedAccessException && Directory.Exists(fullPath)))
+        {
+            return Task.FromResult<Stream?>(null);   // a folder is no blob either
+        }
     }
 
     /// <inheritdoc />
@@ -67,11 +73,11 @@ public sealed class LocalFileBlobRepository : IBlobRepository
     /// <inheritdoc />
     public async IAsyncEnumerable<BlobInfo> ListAsync(string? prefix = null, [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
-        if (Directory.Exists(_root))
+        var normalizedPrefix = BlobStoragePathMapper.NormalizePrefix(prefix);
+        var start = PrefixDirectory(normalizedPrefix);
+        if (Directory.Exists(start))
         {
-            var normalizedPrefix = BlobStoragePathMapper.NormalizePrefix(prefix);
-
-            foreach (var file in Directory.EnumerateFiles(_root, "*", SearchOption.AllDirectories))
+            foreach (var file in Directory.EnumerateFiles(start, "*", SearchOption.AllDirectories))
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
@@ -85,6 +91,13 @@ public sealed class LocalFileBlobRepository : IBlobRepository
         }
 
         await Task.CompletedTask;
+    }
+
+    /// <summary>The deepest directory every blob under <paramref name="normalizedPrefix"/> lives in; the root for no prefix or a bare name.</summary>
+    private string PrefixDirectory(string? normalizedPrefix)
+    {
+        var slash = normalizedPrefix?.LastIndexOf('/') ?? -1;
+        return slash < 0 ? _root : Path.Combine(_root, normalizedPrefix![..slash]);
     }
 
     private BlobInfo ToBlobInfo(FileInfo info)

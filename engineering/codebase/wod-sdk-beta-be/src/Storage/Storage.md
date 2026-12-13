@@ -76,7 +76,8 @@ await upload.CopyToFileAsync(path, cancellationToken: ct);
 ## Notes
 
 - Paths are logical, forward-slash, relative to the store root; `BlobStoragePathMapper` rejects `..`/absolute segments so a path can never escape the root.
-- `OpenReadAsync` returns `null` (not throw) when a blob is absent; the caller disposes the returned stream.
+- `OpenReadAsync` returns `null` (not throw) when a blob is absent; the caller disposes the returned stream. The local store opens the file directly and treats a missing file or folder as absent, so a blob deleted mid-read is never an error.
+- `ListAsync(prefix)` on the local store starts at the prefix's directory (`avatars/` → the `avatars` folder, `avatars/u1` → the same folder, filtered to names starting `u1`) and returns nothing when that folder does not exist; sibling folders are never walked, so an unreadable one elsewhere in the root cannot fail a listing.
 - The local store does not persist content types (`BlobInfo.ContentType` is null); cloud adapters will.
 
 ## Roadmap (not yet built)

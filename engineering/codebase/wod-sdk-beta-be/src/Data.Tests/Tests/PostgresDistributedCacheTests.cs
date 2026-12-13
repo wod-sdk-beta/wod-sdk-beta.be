@@ -138,6 +138,79 @@ public sealed class PostgresDistributedCacheTests(DataTestDb testDb) : IAsyncLif
     }
 
     [Fact]
+    public async Task Get_ShouldNotWrite_BeforeATenthOfTheSlidingWindowPassed()
+    {
+        string schema = NewSchema();
+        await using var provider = await MigratedAsync(schema);
+        var cache = provider.GetRequiredService<IDistributedCache>();
+        await cache.SetAsync("quiet", [1], new DistributedCacheEntryOptions { SlidingExpiration = TimeSpan.FromMinutes(10) });
+        var written = await ExpiresAtAsync(schema, "quiet");
+
+        _clock.Advance(TimeSpan.FromSeconds(30));
+        Assert.NotNull(await cache.GetAsync("quiet"));
+        Assert.NotNull(cache.Get("quiet"));
+        await cache.RefreshAsync("quiet");
+
+        Assert.Equal(written, await ExpiresAtAsync(schema, "quiet"));
+    }
+
+    [Fact]
+    public async Task Get_ShouldSlide_AfterATenthOfTheWindow()
+    {
+        string schema = NewSchema();
+        await using var provider = await MigratedAsync(schema);
+        var cache = provider.GetRequiredService<IDistributedCache>();
+        await cache.SetAsync("busy", [1], new DistributedCacheEntryOptions { SlidingExpiration = TimeSpan.FromMinutes(10) });
+        var written = await ExpiresAtAsync(schema, "busy");
+
+        _clock.Advance(TimeSpan.FromMinutes(2));
+        Assert.NotNull(await cache.GetAsync("busy"));
+
+        Assert.Equal(written.AddMinutes(2), await ExpiresAtAsync(schema, "busy"));
+    }
+
+    [Fact]
+    public async Task Get_ShouldSlide_AtExactlyATenthOfTheWindow()
+    {
+        string schema = NewSchema();
+        await using var provider = await MigratedAsync(schema);
+        var cache = provider.GetRequiredService<IDistributedCache>();
+        await cache.SetAsync("edge", [1], new DistributedCacheEntryOptions { SlidingExpiration = TimeSpan.FromMinutes(10) });
+        var written = await ExpiresAtAsync(schema, "edge");
+
+        _clock.Advance(TimeSpan.FromMinutes(1));   // exactly a tenth of the 10-minute window
+        Assert.NotNull(await cache.GetAsync("edge"));
+
+        Assert.Equal(written.AddMinutes(1), await ExpiresAtAsync(schema, "edge"));
+    }
+
+    [Fact]
+    public async Task Get_ShouldNotSlidePastTheAbsoluteCap()
+    {
+        string schema = NewSchema();
+        await using var provider = await MigratedAsync(schema);
+        var cache = provider.GetRequiredService<IDistributedCache>();
+        await cache.SetAsync("capped", [1], new DistributedCacheEntryOptions
+        {
+            SlidingExpiration = TimeSpan.FromMinutes(10),
+            AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(11),
+        });
+        var written = await ExpiresAtAsync(schema, "capped");   // 10 minutes: the sliding window, inside the 11-minute cap
+
+        _clock.Advance(TimeSpan.FromMinutes(2));   // a window slide would reach 12; the cap stops it at 11
+        Assert.NotNull(await cache.GetAsync("capped"));
+        var capped = await ExpiresAtAsync(schema, "capped");
+        Assert.Equal(written.AddMinutes(1), capped);
+
+        _clock.Advance(TimeSpan.FromMinutes(3));   // 5: the entry sits on its cap, so a read writes nothing more
+        Assert.NotNull(await cache.GetAsync("capped"));
+        Assert.Equal(capped, await ExpiresAtAsync(schema, "capped"));
+
+        _clock.Advance(TimeSpan.FromMinutes(7));   // 12: past the cap
+        Assert.Null(await cache.GetAsync("capped"));
+    }
+
+    [Fact]
     public async Task Remove_DeletesTheEntry()
     {
         await using var provider = await MigratedAsync(NewSchema());
@@ -349,6 +422,15 @@ public sealed class PostgresDistributedCacheTests(DataTestDb testDb) : IAsyncLif
         await using var count = connection.CreateCommand();
         count.CommandText = $"SELECT count(*) FROM \"{schema}\".\"{table}\"";
         return (long)(await count.ExecuteScalarAsync())!;
+    }
+
+    private async Task<DateTime> ExpiresAtAsync(string schema, string key)
+    {
+        await using var connection = await testDb.OpenConnectionAsync();
+        await using var read = connection.CreateCommand();
+        read.CommandText = $"SELECT expires_at FROM \"{schema}\".\"{PostgresDistributedCacheConstants.DefaultTableName}\" WHERE id = @id";
+        read.Parameters.Add(new NpgsqlParameter("id", key));
+        return (DateTime)(await read.ExecuteScalarAsync())!;
     }
 
     private async Task<bool> TableExistsAsync(string schema, string table)
