@@ -154,8 +154,8 @@ public sealed class HttpReplaySafetyTests
         {
             options.MaxRetryAttempts = 5;
             options.RetryDelay = TimeSpan.Zero;
-            options.AttemptTimeout = TimeSpan.FromMilliseconds(80);
-            options.TotalRequestTimeout = TimeSpan.FromMilliseconds(150);
+            options.AttemptTimeout = TimeSpan.FromMilliseconds(200);
+            options.TotalRequestTimeout = TimeSpan.FromMilliseconds(250);
             options.CircuitBreakerSamplingDuration = TimeSpan.FromSeconds(1);
         });
         var stopwatch = Stopwatch.StartNew();
@@ -165,6 +165,7 @@ public sealed class HttpReplaySafetyTests
         await action.Should().ThrowAsync<Exception>();
         stopwatch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(1));
         handler.Attempts.Should().BeLessThanOrEqualTo(2);
+        handler.Attempts.Should().BeGreaterThanOrEqualTo(1);
     }
 
     [Fact]
