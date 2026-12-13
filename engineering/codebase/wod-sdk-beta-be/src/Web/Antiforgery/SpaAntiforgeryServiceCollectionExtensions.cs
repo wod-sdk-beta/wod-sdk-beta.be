@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
+using WoD.Sdk.Beta.Be.Web.ProblemDetails;
 
 namespace WoD.Sdk.Beta.Be.Web.Antiforgery;
 
@@ -64,7 +65,7 @@ public static class SpaAntiforgeryServiceCollectionExtensions
                 await Results.Problem(
                         statusCode: StatusCodes.Status400BadRequest,
                         title: "The request is missing a valid antiforgery token.",
-                        extensions: new Dictionary<string, object?> { ["code"] = "AntiforgeryValidationFailed" })
+                        extensions: new Dictionary<string, object?> { ["code"] = ProblemCodes.AntiforgeryValidationFailed })
                     .ExecuteAsync(context)
                     .ConfigureAwait(false);
                 return;

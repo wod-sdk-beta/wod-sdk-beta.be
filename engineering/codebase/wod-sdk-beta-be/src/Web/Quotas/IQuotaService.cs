@@ -12,12 +12,18 @@ public interface IQuotaService
     /// <exception cref="InvalidOperationException">The quota is not defined.</exception>
     Task<QuotaResult> TryConsumeAsync(string quota, string subject, string? plan = null, long amount = 1, CancellationToken cancellationToken = default);
 
-    /// <summary>Returns units to this window, such as after the counted work failed.</summary>
+    /// <summary>Returns units to the window that is current now; after a window rolled over, refund with the <see cref="TryConsumeAsync"/> result instead.</summary>
     /// <param name="quota">The quota name.</param>
     /// <param name="subject">Who was counted.</param>
     /// <param name="amount">The units.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     Task RefundAsync(string quota, string subject, long amount = 1, CancellationToken cancellationToken = default);
+
+    /// <summary>Returns units to the window <paramref name="consumed"/> was counted in, even once that window has ended; a result that was not allowed consumed nothing and returns nothing.</summary>
+    /// <param name="consumed">The result of the <see cref="TryConsumeAsync"/> call being undone.</param>
+    /// <param name="amount">The units.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    Task RefundAsync(QuotaResult consumed, long amount = 1, CancellationToken cancellationToken = default);
 
     /// <summary>The subject's standing on one quota without using any.</summary>
     /// <param name="quota">The quota name.</param>

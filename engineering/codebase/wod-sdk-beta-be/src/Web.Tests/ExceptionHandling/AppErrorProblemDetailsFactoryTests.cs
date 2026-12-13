@@ -36,7 +36,15 @@ public sealed class AppErrorProblemDetailsFactoryTests
         problem.Type.Should().Be("urn:wod:error:NotFound");
         problem.Detail.Should().Be("Order 3f2 not found.");
         problem.Extensions["code"].Should().Be("NotFound");
-        context.Response.StatusCode.Should().Be(StatusCodes.Status404NotFound);
+    }
+
+    [Fact]
+    public void Factory_Create_ShouldNotSetTheResponseStatus()
+    {
+        var problem = Create(AppErrorFactory.NotFound("Order 3f2 not found."), out var context);
+
+        problem.Status.Should().Be(StatusCodes.Status404NotFound);
+        context.Response.StatusCode.Should().Be(StatusCodes.Status200OK, "the caller that writes the problem owns the response status");
     }
 
     [Fact]

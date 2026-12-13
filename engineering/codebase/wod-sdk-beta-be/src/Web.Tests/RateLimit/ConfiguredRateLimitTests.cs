@@ -39,6 +39,26 @@ public sealed class ConfiguredRateLimitTests
     }
 
     [Fact]
+    public async Task ConfiguredRateLimitRejection_ShouldCarryTheBareTraceId()
+    {
+        await using var app = await StartAsync(new Dictionary<string, string?>
+        {
+            ["RateLimits:Policies:login:PermitLimit"] = "1",
+            ["RateLimits:Policies:login:Window"] = "00:01:00",
+            ["RateLimits:Policies:login:Algorithm"] = "FixedWindow",
+        });
+        var client = app.GetTestServer().CreateClient();
+
+        (await client.PostAsync("/login", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        using var rejected = await client.PostAsync("/login", null);
+
+        rejected.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+        using var problem = JsonDocument.Parse(await rejected.Content.ReadAsStringAsync());
+        problem.RootElement.GetProperty("traceId").GetString()
+            .Should().MatchRegex("^[0-9a-f]{32}$", "a rejection carries the bare trace id the logs render, like every other problem");
+    }
+
+    [Fact]
     public async Task GlobalPolicy_LimitsEveryRequest()
     {
         await using var app = await StartAsync(new Dictionary<string, string?>

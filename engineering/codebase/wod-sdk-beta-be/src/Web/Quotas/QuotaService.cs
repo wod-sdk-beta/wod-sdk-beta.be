@@ -12,12 +12,12 @@ public sealed class QuotaService(IQuotaRepository repository, IOptionsMonitor<Qu
     public async Task<QuotaResult> TryConsumeAsync(string quota, string subject, string? plan = null, long amount = 1, CancellationToken cancellationToken = default)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(amount);
-        var (_, limit, key, endsAt) = Resolve(quota, subject, plan);
+        var (_, limit, key, startsAt, endsAt) = Resolve(quota, subject, plan);
         var used = await repository.TryIncrementAsync(key, amount, limit, endsAt?.AddMinutes(5), cancellationToken);
         if (used is { } count)
-            return new QuotaResult { Quota = quota, Allowed = true, Limit = limit, Used = count, ResetsAt = endsAt };
+            return new QuotaResult { Quota = quota, Subject = subject, WindowStart = startsAt, Allowed = true, Limit = limit, Used = count, ResetsAt = endsAt };
 
-        return new QuotaResult { Quota = quota, Allowed = false, Limit = limit, Used = await repository.GetAsync(key, cancellationToken), ResetsAt = endsAt };
+        return new QuotaResult { Quota = quota, Subject = subject, WindowStart = startsAt, Allowed = false, Limit = limit, Used = await repository.GetAsync(key, cancellationToken), ResetsAt = endsAt };
     }
 
     /// <inheritdoc />
@@ -28,13 +28,26 @@ public sealed class QuotaService(IQuotaRepository repository, IOptionsMonitor<Qu
     }
 
     /// <inheritdoc />
-    public async Task<QuotaResult> GetUsageAsync(string quota, string subject, string? plan = null, CancellationToken cancellationToken = default)
+    public Task RefundAsync(QuotaResult consumed, long amount = 1, CancellationToken cancellationToken = default)
     {
-        var (_, limit, key, endsAt) = Resolve(quota, subject, plan);
-        return new QuotaResult { Quota = quota, Allowed = true, Limit = limit, Used = await repository.GetAsync(key, cancellationToken), ResetsAt = endsAt };
+        ArgumentNullException.ThrowIfNull(consumed);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(amount);
+        if (!consumed.Allowed)
+            return Task.CompletedTask;
+
+        var subject = consumed.Subject ?? throw new ArgumentException("The result carries no subject; pass the result of TryConsumeAsync.", nameof(consumed));
+        return repository.DecrementAsync(Resolve(consumed.Quota, subject, null, consumed.WindowStart).Key, amount, cancellationToken);
     }
 
-    private (QuotaDefinitionOptions Definition, long? Limit, string Key, DateTimeOffset? EndsAt) Resolve(string quota, string subject, string? plan)
+    /// <inheritdoc />
+    public async Task<QuotaResult> GetUsageAsync(string quota, string subject, string? plan = null, CancellationToken cancellationToken = default)
+    {
+        var (_, limit, key, startsAt, endsAt) = Resolve(quota, subject, plan);
+        return new QuotaResult { Quota = quota, Subject = subject, WindowStart = startsAt, Allowed = true, Limit = limit, Used = await repository.GetAsync(key, cancellationToken), ResetsAt = endsAt };
+    }
+
+    /// <summary>Resolves the quota's counter for the window containing <paramref name="at"/>, else the current one.</summary>
+    private (QuotaDefinitionOptions Definition, long? Limit, string Key, DateTimeOffset? StartsAt, DateTimeOffset? EndsAt) Resolve(string quota, string subject, string? plan, DateTimeOffset? at = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(quota);
         ArgumentException.ThrowIfNullOrWhiteSpace(subject);
@@ -42,7 +55,7 @@ public sealed class QuotaService(IQuotaRepository repository, IOptionsMonitor<Qu
         var definition = current.Definitions.TryGetValue(quota, out var found)
             ? found
             : throw new InvalidOperationException($"No quota '{quota}' is defined under {QuotaOptions.SectionName}:Definitions.");
-        var (window, endsAt) = QuotaPeriodMapper.Window(definition.Period, time.GetUtcNow());
-        return (definition, definition.LimitFor(plan ?? current.DefaultPlan), $"{quota.ToLowerInvariant()}:{window}:{subject}", endsAt);
+        var (window, startsAt, endsAt) = QuotaPeriodMapper.Window(definition.Period, at ?? time.GetUtcNow());
+        return (definition, definition.LimitFor(plan ?? current.DefaultPlan), $"{quota.ToLowerInvariant()}:{window}:{subject}", startsAt, endsAt);
     }
 }

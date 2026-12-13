@@ -27,6 +27,7 @@ public sealed class AppExceptionHandler(
         observer.Record(error, appException);
 
         var problem = problemDetailsFactory.Create(error, httpContext);
+        httpContext.Response.StatusCode = problem.Status ?? StatusCodes.Status500InternalServerError;
 
         return await problemDetailsService.TryWriteAsync(new ProblemDetailsContext
         {

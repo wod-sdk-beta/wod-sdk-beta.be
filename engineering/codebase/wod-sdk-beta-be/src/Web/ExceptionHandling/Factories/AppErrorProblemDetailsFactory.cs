@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using WoD.Sdk.Beta.Be.Foundation.Errors;
 using WoD.Sdk.Beta.Be.Foundation.Validation;
 using WoD.Sdk.Beta.Be.Web.ErrorMapping;
+using WoD.Sdk.Beta.Be.Web.ProblemDetails;
 
 namespace WoD.Sdk.Beta.Be.Web.ExceptionHandling.Factories;
 
@@ -40,7 +41,6 @@ public sealed class AppErrorProblemDetailsFactory(
         ArgumentNullException.ThrowIfNull(httpContext);
 
         var status = statusMapper.ToStatusCode(error);
-        httpContext.Response.StatusCode = status;
 
         var problem = new Microsoft.AspNetCore.Mvc.ProblemDetails
         {
@@ -50,6 +50,9 @@ public sealed class AppErrorProblemDetailsFactory(
         };
 
         problem.Extensions["code"] = error.Type.ToString();
+
+        // Every caller writes this problem, some without the ProblemDetails service (tenancy, rate limit); the id travels with it.
+        problem.Extensions["traceId"] = HttpProblemDetailsResponse.TraceIdOf(httpContext);
 
         var failures = ExtractFailures(error);
         if (failures is not null)

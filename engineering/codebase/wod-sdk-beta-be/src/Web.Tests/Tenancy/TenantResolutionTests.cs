@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using System.Security.Claims;
+using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.AspNetCore.Http;
 using WoD.Sdk.Beta.Be.Tenancy.Core;
@@ -136,6 +138,23 @@ public sealed class TenantResolutionTests
         outcome.Body.Should().Contain("tenant_unknown");
         outcome.NextCalled.Should().BeFalse();
         outcome.AmbientCleared.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData("ghost", "tenant-a")]
+    [InlineData("tenant-b", "tenant-a")]
+    public async Task TenancyRefusal_ShouldCarryTheBareTraceId(string claim, string known)
+    {
+        var activity = new Activity("tenancy-refusal");
+        activity.SetIdFormat(ActivityIdFormat.W3C);
+        using var started = activity.Start();
+
+        var outcome = await RunAsync(claim: claim, header: claim == "ghost" ? null : "tenant-a", known: [known]);
+
+        using var problem = JsonDocument.Parse(outcome.Body);
+        var traceId = problem.RootElement.GetProperty("traceId").GetString();
+        traceId.Should().MatchRegex("^[0-9a-f]{32}$", "a refusal carries the bare trace id the logs render, like every other problem");
+        traceId.Should().Be(activity.TraceId.ToHexString());
     }
 
     [Fact]

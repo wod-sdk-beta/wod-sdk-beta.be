@@ -67,6 +67,7 @@ public sealed class TenantResolutionMiddleware
     private static Task RejectAsync(HttpContext httpContext, AppErrorType type, string code)
     {
         var problem = AppErrorProblemDetailsFactory.Resolve(httpContext).Create(AppError.Of(type, code), httpContext);
+        httpContext.Response.StatusCode = problem.Status ?? StatusCodes.Status500InternalServerError;
         return httpContext.Response.WriteAsJsonAsync(
             problem, problem.GetType(), options: null, contentType: "application/problem+json", httpContext.RequestAborted);
     }

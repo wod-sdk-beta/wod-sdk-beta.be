@@ -26,7 +26,7 @@ app.Run();
 
 | Side | Concerns |
 |---|---|
-| `AddApiDefaults` | settings files (`appsettings.Target.json`, a local run's `appsettings.Local.json`; [configuration](../Foundation/Configuration/configuration.md#settings-files)) · Serilog (`UseSerilogConventional`) · TimeProvider · OTel tracing + metrics + OTLP · health checks · proxy-aware hosting · OpenAPI · trace-aware ProblemDetails · validation exception handler · per-IP rate limit · output cache · Brotli/Gzip compression · CORS (when origins given) · FluentValidation scan (when assemblies given) |
+| `AddApiDefaults` | settings files (`appsettings.Target.json`, a local run's `appsettings.Local.json`; [configuration](../Foundation/Configuration/configuration.md#settings-files)) · Serilog (`UseSerilogConventional`) · TimeProvider · OTel tracing (the health and readiness probes stay untraced) + metrics + OTLP · health checks · proxy-aware hosting · OpenAPI · trace-aware ProblemDetails · validation exception handler · per-IP rate limit · output cache · Brotli/Gzip compression · CORS (when origins given) · FluentValidation scan (when assemblies given) |
 | `UseApiDefaults` | forwarded headers · OWASP secure headers · compression · routing · CORS · optional identity seam · rate limiter · output cache · OpenAPI endpoint · `/health` · readiness endpoint (when `ReadinessEndpointPath` is set) |
 
 Every concern has an off-flag on `ApiDefaultsOptions`; defaults are all-on.
@@ -34,6 +34,10 @@ Every concern has an off-flag on `ApiDefaultsOptions`; defaults are all-on.
 `ReadinessEndpointPath` (default `null`) maps a readiness endpoint that reports only the checks tagged
 `ReadinessTag` (default `ready`, as `AddDatabaseReadinessCheck` tags), and `/health` then skips them: a host whose
 database is down stays alive while its rollout gate waits. Without it, `/health` reports every check.
+
+`TracingExcludedPaths` (default empty) lists further request paths, and everything beneath them, that stay out of the
+traces, such as a product's own status route. The health and readiness paths are always excluded; this list only adds to
+them ([tracing](../Observability/Tracing/tracing.md#health-probes-stay-untraced)).
 
 ## Service host
 

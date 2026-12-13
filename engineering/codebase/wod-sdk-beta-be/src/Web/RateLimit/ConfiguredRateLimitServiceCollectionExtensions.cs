@@ -103,6 +103,7 @@ public static class ConfiguredRateLimitServiceCollectionExtensions
         if (http.RequestServices.GetService<IAppErrorProblemDetailsFactory>() is { } problems)
         {
             var problem = problems.Create(error, http);
+            http.Response.StatusCode = problem.Status ?? StatusCodes.Status429TooManyRequests;
             await http.Response.WriteAsJsonAsync(problem, problem.GetType(), options: null, contentType: "application/problem+json", cancellationToken);
             return;
         }

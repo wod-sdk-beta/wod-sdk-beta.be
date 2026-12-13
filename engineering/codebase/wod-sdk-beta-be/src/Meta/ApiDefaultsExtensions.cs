@@ -53,14 +53,23 @@ public static class ApiDefaultsExtensions
         var serviceName = options.ServiceName ?? builder.Environment.ApplicationName;
         builder.Services
             .AddTimeProviders()
-            .AddOpenTelemetryTracing(serviceName)
+            .AddOpenTelemetryTracing(serviceName, tracing =>
+            {
+                // Probes answer every few seconds; tracing each one buries the traces that matter.
+                tracing.ExcludedPaths.Clear();
+                tracing.ExcludedPaths.Add(options.HealthEndpointPath);
+                if (options.ReadinessEndpointPath is { } readiness)
+                    tracing.ExcludedPaths.Add(readiness);
+                foreach (var path in options.TracingExcludedPaths)
+                    tracing.ExcludedPaths.Add(path);
+            })
             .AddOpenTelemetryMetrics(serviceName);
         if (options.EnableOtlpExporters)
         {
             builder.Services.AddOtlpExporters();
         }
 
-        builder.Services.AddHealthChecksBuilder();
+        builder.Services.AddHealthChecks();
 
         builder.Services.ConfigureValidation(options.Validation);
 

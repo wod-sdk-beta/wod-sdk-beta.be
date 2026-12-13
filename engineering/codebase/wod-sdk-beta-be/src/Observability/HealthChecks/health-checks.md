@@ -12,7 +12,7 @@ dotnet add package WoD.Sdk.Beta.Be.Observability.HealthChecks
 
 ```csharp
 builder.Services
-    .AddHealthChecksBuilder()
+    .AddHealthChecks()
     .AddNpgSql(builder.Configuration.GetConnectionString("Db")!)
     .AddRedis(builder.Configuration.GetConnectionString("Redis")!)
     .AddRabbitMQ(builder.Configuration.GetConnectionString("Mq")!)

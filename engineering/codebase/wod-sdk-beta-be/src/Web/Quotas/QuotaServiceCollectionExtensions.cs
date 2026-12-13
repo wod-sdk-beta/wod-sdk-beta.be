@@ -83,13 +83,13 @@ public static class QuotaServiceCollectionExtensions
             }
             catch
             {
-                await quotas.RefundAsync(quota, subject, amount, CancellationToken.None);
+                await quotas.RefundAsync(result, amount, CancellationToken.None);
                 throw;
             }
 
             if (outcome is IStatusCodeHttpResult { StatusCode: >= StatusCodes.Status400BadRequest })
             {
-                await quotas.RefundAsync(quota, subject, amount, CancellationToken.None);
+                await quotas.RefundAsync(result, amount, CancellationToken.None);
                 return outcome;
             }
 

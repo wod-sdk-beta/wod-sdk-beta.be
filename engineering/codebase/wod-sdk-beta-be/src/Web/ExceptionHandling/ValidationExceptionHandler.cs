@@ -22,6 +22,7 @@ public sealed class ValidationExceptionHandler(
 
         var problem = problemDetailsFactory.Create(validationException.ValidationError, httpContext);
         problem.Title = "One or more validation errors occurred.";
+        httpContext.Response.StatusCode = problem.Status ?? StatusCodes.Status500InternalServerError;
 
         return await problemDetailsService.TryWriteAsync(new ProblemDetailsContext
         {

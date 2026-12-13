@@ -27,6 +27,13 @@ Outside Development a minimal API answers a binding failure itself (`400` with a
 
 A minimal-API endpoint renders an `AppError` with `error.ToProblemResult()`, and a `Result`, `Result<T>` or
 `AppResult<T>` with `ToHttpResult(onSuccess)` (`MinimalApiResultExtensions`): the registered factory decides status and body.
+
+## Codes and trace id
+
+- `code` is one vocabulary, `ProblemCodes`: the `AppErrorType` names plus the transport codes `MethodNotAllowed`, `HttpError` and `AntiforgeryValidationFailed` (`Gone`, `PayloadTooLarge` and `UnsupportedMediaType` are error-type names too). An application error carries its own type name; a status the framework answers without one gets `ProblemCodes.ForStatus(status)`, the name of the error type that owns the status (`422` `BusinessRule`, `502` `ExternalRejected`, `503` `ExternalUnavailable`, `504` `OperationTimeout`, other `5xx` `Unexpected`).
+- `traceId` is the bare 32-hex trace id, the one the logs render (`[{TraceId}]`), so the id a client reports greps in the logs; with no W3C activity in scope it is the request identifier. `IAppErrorProblemDetailsFactory.Create` sets it on every body it builds, so a tenancy refusal and a rate-limit rejection carry it as well as the framework's own problems.
+- `IAppErrorProblemDetailsFactory.Create` only builds the problem; the caller that writes it sets `Response.StatusCode` from `problem.Status`.
+
 ## Document responses
 
 A public site's document routes answer their own HTML error page; every other route keeps problem JSON.

@@ -24,6 +24,7 @@ public sealed class UnhandledExceptionHandler(
         observer.Record(error, exception);
 
         var problem = problemDetailsFactory.Create(error, httpContext);
+        httpContext.Response.StatusCode = problem.Status ?? StatusCodes.Status500InternalServerError;
 
         return await problemDetailsService.TryWriteAsync(new ProblemDetailsContext
         {

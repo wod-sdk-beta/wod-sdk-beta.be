@@ -1,4 +1,3 @@
-using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -22,8 +21,7 @@ public static class ProblemDetailsServiceCollectionExtensions
         {
             options.CustomizeProblemDetails = ctx =>
             {
-                var activity = System.Diagnostics.Activity.Current;
-                ctx.ProblemDetails.Extensions["traceId"] = activity?.Id ?? ctx.HttpContext.TraceIdentifier;
+                ctx.ProblemDetails.Extensions["traceId"] = HttpProblemDetailsResponse.TraceIdOf(ctx.HttpContext);
                 ctx.ProblemDetails.Type ??= "about:blank";
                 ctx.ProblemDetails.Title ??= ReasonPhrases.GetReasonPhrase(ctx.ProblemDetails.Status ?? ctx.HttpContext.Response.StatusCode);
                 ctx.ProblemDetails.Instance ??= ctx.HttpContext.Request.Path;
@@ -44,26 +42,6 @@ public static class ProblemDetailsServiceCollectionExtensions
             return;
         }
 
-        var code = problemDetails.Status switch
-        {
-            StatusCodes.Status400BadRequest => "Validation",
-            StatusCodes.Status401Unauthorized => "Unauthorized",
-            StatusCodes.Status403Forbidden => "Forbidden",
-            StatusCodes.Status404NotFound => "NotFound",
-            StatusCodes.Status405MethodNotAllowed => "MethodNotAllowed",
-            StatusCodes.Status409Conflict => "Conflict",
-            StatusCodes.Status410Gone => "Gone",
-            StatusCodes.Status413PayloadTooLarge => "PayloadTooLarge",
-            StatusCodes.Status422UnprocessableEntity => "Validation",
-            StatusCodes.Status415UnsupportedMediaType => "UnsupportedMediaType",
-            StatusCodes.Status429TooManyRequests => "TooManyRequests",
-            >= 500 => "Unexpected",
-            _ => "HttpError",
-        };
-
-        if (code is not null)
-        {
-            problemDetails.Extensions["code"] = code;
-        }
+        problemDetails.Extensions["code"] = ProblemCodes.ForStatus(problemDetails.Status ?? 0);
     }
 }

@@ -24,7 +24,18 @@ internal sealed class BoundedResponseBufferStream(Stream inner, int limit, Func<
 
     public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
 
-    public override void Write(byte[] buffer, int offset, int count) => WriteAsync(buffer, offset, count).GetAwaiter().GetResult();
+    public override void Write(byte[] buffer, int offset, int count) => Write(buffer.AsSpan(offset, count));
+
+    public override void Write(ReadOnlySpan<byte> buffer)
+    {
+        if (!PassedThrough && (isStreaming() || _buffer.Length + buffer.Length > limit))
+            PassThrough();
+
+        if (PassedThrough)
+            inner.Write(buffer);
+        else
+            _buffer.Write(buffer);
+    }
 
     public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
         => WriteAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
@@ -40,8 +51,11 @@ internal sealed class BoundedResponseBufferStream(Stream inner, int limit, Func<
             _buffer.Write(buffer.Span);
     }
 
+    /// <remarks>A flush reaches the client once buffering ended; before that the bytes are ours alone.</remarks>
     public override void Flush()
     {
+        if (PassedThrough)
+            inner.Flush();
     }
 
     /// <remarks>Serializers flush after every write, so a flush alone never ends buffering; streaming types do.</remarks>
@@ -59,6 +73,17 @@ internal sealed class BoundedResponseBufferStream(Stream inner, int limit, Func<
         if (disposing)
             _buffer.Dispose();
         base.Dispose(disposing);
+    }
+
+    private void PassThrough()
+    {
+        if (PassedThrough)
+            return;
+
+        PassedThrough = true;
+        _buffer.Position = 0;
+        _buffer.CopyTo(inner);
+        _buffer.SetLength(0);
     }
 
     private async Task PassThroughAsync(CancellationToken cancellationToken)

@@ -28,4 +28,5 @@ app.MapGroup("/me").MapQuotaUsageEndpoint();                   // GET /me/quotas
   `resetsAt` problem extensions (`messageKey` `QuotaExceeded`).
 - Units are refunded when the handler throws or answers 4xx/5xx; success carries `X-Quota-*` headers.
 - `IQuotaService` counts from anywhere else too — jobs, message handlers, batch imports.
-- In-memory counters serve one host; the Redis counters check and increment in one Lua script.
+- In-memory counters serve one host; the Redis counters check and increment in one Lua script. The in-memory store sweeps expired counters at most once a minute, when a write finds more than 1,024 of them, so keys nobody touches again do not pile up.
+- A refund after a window rolled over must reach the window the units were used in: `RefundAsync(result)` takes the `TryConsumeAsync` result, which carries the subject and the window start. `RefundAsync(quota, subject)` returns units to the window that is current now.

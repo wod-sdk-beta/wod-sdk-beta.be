@@ -16,7 +16,7 @@
 - MUST customize each problem once, retaining supplied exception and endpoint metadata.
 - MUST retain authentication, retry and method headers.
 - MUST fall back to JSON when `Accept` excludes JSON.
-- MUST include matching `status`, `type`, `title`, `instance`, `traceId` and `requestId`.
+- MUST include matching `status`, `type`, `title`, `instance`, `traceId` and `requestId`; `traceId` is the bare 32-hex trace id the logs render, not the `traceparent`.
 - MUST mark failures `Cache-Control: no-store`.
 - MUST keep unexpected exception detail and stack traces server-side.
 - MUST NOT replace a started response or emit a body for `HEAD`.

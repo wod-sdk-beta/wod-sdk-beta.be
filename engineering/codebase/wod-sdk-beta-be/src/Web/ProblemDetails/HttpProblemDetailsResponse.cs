@@ -31,6 +31,13 @@ internal static class HttpProblemDetailsResponse
         return context.RequestServices.GetRequiredService<IAppErrorProblemDetailsFactory>().Create(error, context);
     }
 
+    /// <summary>The bare W3C trace id the logs render, else the request's own identifier when no W3C activity is in scope.</summary>
+    /// <param name="context">The request.</param>
+    internal static string TraceIdOf(HttpContext context)
+        => System.Diagnostics.Activity.Current is { IdFormat: System.Diagnostics.ActivityIdFormat.W3C } activity
+            ? activity.TraceId.ToHexString()
+            : context.TraceIdentifier;
+
     private static void Enrich(ProblemDetailsContext problemContext)
     {
         var context = problemContext.HttpContext;
@@ -41,7 +48,6 @@ internal static class HttpProblemDetailsResponse
         problem.Instance ??= context.Request.Path;
         context.RequestServices.GetRequiredService<IOptions<ProblemDetailsOptions>>().Value.CustomizeProblemDetails?.Invoke(
             problemContext);
-        problem.Extensions.TryAdd("traceId", System.Diagnostics.Activity.Current?.Id ?? context.TraceIdentifier);
         problem.Extensions.TryAdd("requestId", context.TraceIdentifier);
     }
 

@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace WoD.Sdk.Beta.Be.Web.Quotas;
 
 /// <summary>Represents a subject's standing on one quota, after a consumption or as read.</summary>
@@ -20,4 +22,12 @@ public sealed record QuotaResult
 
     /// <summary>Gets when the window resets; null for a quota that never resets.</summary>
     public DateTimeOffset? ResetsAt { get; init; }
+
+    /// <summary>Gets who was counted; with <see cref="WindowStart"/>, what <see cref="IQuotaService.RefundAsync(QuotaResult, long, CancellationToken)"/> needs. Kept out of the JSON.</summary>
+    [JsonIgnore]
+    public string? Subject { get; init; }
+
+    /// <summary>Gets when the window this result was counted in began; null for a quota that never resets. Kept out of the JSON.</summary>
+    [JsonIgnore]
+    public DateTimeOffset? WindowStart { get; init; }
 }

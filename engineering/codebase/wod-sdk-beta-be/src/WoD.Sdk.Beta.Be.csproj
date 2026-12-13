@@ -49,6 +49,8 @@
     <InternalsVisibleTo Include="WoD.Sdk.Beta.Be.Foundation.Tests" />
     <!-- The data suite drives the internal Dapper insert batcher and token-type rules directly. -->
     <InternalsVisibleTo Include="WoD.Sdk.Beta.Be.Data.Tests" />
+    <!-- The web suite drives the internal response buffer stream and the in-memory quota counter count directly. -->
+    <InternalsVisibleTo Include="WoD.Sdk.Beta.Be.Web.Tests" />
   </ItemGroup>
 
   <!-- The web-free data-contracts seam (IDbConnectionFactory, entity/repository interfaces). Referencing it

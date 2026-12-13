@@ -72,6 +72,13 @@ public sealed record ApiDefaultsOptions
     /// </summary>
     public string? ReadinessEndpointPath { get; set; }
 
+    /// <summary>
+    /// Gets the request paths tracing leaves out, each with everything beneath it, besides <see cref="HealthEndpointPath"/> and
+    /// <see cref="ReadinessEndpointPath"/>, which are always left out (the default is those two and nothing more). Add a probe
+    /// path of the product's own, such as <c>/api/system/status</c>.
+    /// </summary>
+    public IList<string> TracingExcludedPaths { get; } = [];
+
     /// <summary>The tag that marks a readiness check. Default <c>ready</c>, the tag <c>AddDatabaseReadinessCheck</c> gives.</summary>
     public string ReadinessTag { get; set; } = "ready";
 

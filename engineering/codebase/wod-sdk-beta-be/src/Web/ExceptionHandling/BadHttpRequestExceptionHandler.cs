@@ -31,11 +31,13 @@ internal sealed partial class BadHttpRequestExceptionHandler(
         };
 
         LogBadRequest(request.StatusCode, httpContext.Request.Method, httpContext.Request.Path.Value, request.Message);
+        var problem = problemDetailsFactory.Create(error, httpContext);
+        httpContext.Response.StatusCode = problem.Status ?? StatusCodes.Status500InternalServerError;
         return await problemDetailsService.TryWriteAsync(new ProblemDetailsContext
         {
             HttpContext = httpContext,
             Exception = exception,
-            ProblemDetails = problemDetailsFactory.Create(error, httpContext),
+            ProblemDetails = problem,
         }).ConfigureAwait(false);
     }
 
