@@ -15,12 +15,12 @@ public static class DbContextTransactionExtensions
 {
     private static int _savepointSequence;
 
-    /// <summary>Runs <paramref name="work"/> atomically: in its own transaction, or in a savepoint of the current one.</summary>
+    /// <summary>Runs <paramref name="work"/> atomically: in its own transaction, in a unit of the data session that owns the current one, or in a savepoint of it.</summary>
     /// <param name="context">The context whose transaction the work joins or begins.</param>
     /// <param name="work">The work; repeatable, because a retrying execution strategy reruns an owned unit.</param>
     /// <param name="keep">Decides from the value whether to commit; null commits every value. A false keep rolls back and still returns the value.</param>
     /// <param name="cancellationToken">Cancels the work and its commit.</param>
-    /// <exception cref="InvalidOperationException">An ambient TransactionScope is active, the joined transaction has no savepoints, or the context has unsaved changes and no transaction to join.</exception>
+    /// <exception cref="InvalidOperationException">An ambient TransactionScope is active, the joined transaction has no savepoints, the context has unsaved changes and no transaction to join, or the data session that owns the transaction refuses a unit (a connection lease is open, <see cref="DataSessionOptions.MaxDepth"/> is reached, the session is faulted) or finds a session unit left open inside this one.</exception>
     public static async Task<T> InTransactionAsync<T>(
         this DbContext context,
         Func<CancellationToken, Task<T>> work,
@@ -40,7 +40,9 @@ public static class DbContextTransactionExtensions
         IDbContextTransaction? current = context.Database.CurrentTransaction;
         if (current is not null)
         {
-            return await RunInSavepointAsync(context, current, work, keep, cancellationToken).ConfigureAwait(false);
+            return DataSessionOwners.TryGet(context, out IDataSession? session)
+                ? await RunInSessionUnitAsync(session, work, keep, cancellationToken).ConfigureAwait(false)
+                : await RunInSavepointAsync(context, current, work, keep, cancellationToken).ConfigureAwait(false);
         }
         RefuseUnsavedChanges(context);
         OwnedOutcome<T> outcome = await context.Database.CreateExecutionStrategy()
@@ -112,6 +114,61 @@ public static class DbContextTransactionExtensions
         }
     }
 
+    /// <summary>Runs the work as a unit of the data session that owns the transaction, so hooks, savepoints and dedup form one tree with the session's own units.</summary>
+    /// <remarks>
+    ///   The session saves, names the savepoint, captures the tracker, and refuses past <see cref="DataSessionOptions.MaxDepth"/> or with a connection lease open.
+    ///   A kept unit completes and moves its actions to the parent unit; a discarded or failed unit abandons, which drops its commit actions and runs its rollback actions.
+    ///   A failing savepoint rollback faults the session, and the unit's disposal then rolls the whole transaction back, so the unit always leaves the session's stack and the root settles;
+    ///   a failure while cleaning up after the work's own failure never replaces that failure.
+    /// </remarks>
+    private static async Task<T> RunInSessionUnitAsync<T>(
+        IDataSession session,
+        Func<CancellationToken, Task<T>> work,
+        Func<T, bool>? keep,
+        CancellationToken cancellationToken)
+    {
+        IDataUnit unit = await session.BeginAsync(cancellationToken).ConfigureAwait(false);
+        T value;
+        try
+        {
+            value = await work(cancellationToken).ConfigureAwait(false);
+            if (keep is null || keep(value))
+            {
+                await unit.CompleteAsync(cancellationToken).ConfigureAwait(false);
+                return value;
+            }
+        }
+        catch
+        {
+            await TryAsync(() => SettleFailedAsync(unit)).ConfigureAwait(false); // a failed completion lands here too: the unit is never left unsettled
+            throw;
+        }
+        try
+        {
+            await unit.AbandonAsync().ConfigureAwait(false);
+        }
+        catch
+        {
+            await TryAsync(() => unit.DisposeAsync().AsTask()).ConfigureAwait(false); // a discard whose rollback fails: the error propagates, the session is faulted and the unit's disposal ends the transaction
+            throw;
+        }
+        return value;
+    }
+
+    /// <summary>Abandons the unit; when that fails it disposes the unit, which a faulted session answers with a rollback of the whole transaction, so the unit leaves the stack.</summary>
+    private static async Task SettleFailedAsync(IDataUnit unit)
+    {
+        try
+        {
+            await unit.AbandonAsync().ConfigureAwait(false);
+        }
+        catch
+        {
+            await unit.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
+    }
+
     private static async Task<T> RunInSavepointAsync<T>(
         DbContext context,
         IDbContextTransaction transaction,
@@ -128,7 +185,7 @@ public static class DbContextTransactionExtensions
         await transaction.CreateSavepointAsync(savepoint, cancellationToken).ConfigureAwait(false);
         var checkpoint = ChangeTrackerCheckpoint.Capture(context);
         LibraryUnitStack stack = LibraryUnitStack.For(context);
-        CommitHookFrame frame = stack.PushJoined(context);
+        CommitHookFrame frame = stack.PushJoined();
         T value;
         bool kept = false;
         try
@@ -154,7 +211,7 @@ public static class DbContextTransactionExtensions
         }
         if (kept)
         {
-            await stack.MoveToParentAsync(frame).ConfigureAwait(false); // the parent frame, or the session that owns the transaction
+            stack.MoveToParent(frame);
             return value;
         }
         try

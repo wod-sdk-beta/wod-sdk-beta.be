@@ -1,7 +1,9 @@
+#pragma warning disable CA1707 // the design names these tests Method_Should_When; the suite reports CA1707 for every such name, so this file keeps the phase's warning count flat
 using System.Collections.Concurrent;
 using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Npgsql;
@@ -13,7 +15,7 @@ using WoD.Sdk.Beta.Be.Testing.Data.EntityFrameworkCore;
 
 namespace WoD.Sdk.Beta.Be.Data.Tests.Transactions;
 
-/// <summary>A library unit defers work until its transaction commits: owned, joined, forwarded to a session, or at once.</summary>
+/// <summary>A library unit defers work until its transaction commits: owned, joined to a unit that owns it, run as a unit of the session that owns it, or at once.</summary>
 [Collection(DataTestCollection.Name)]
 public sealed class CommitHookTests(DataTestDb testDb)
     : RelationalTestBase<DataTestDb, DataTestDbContext>(testDb)
@@ -383,7 +385,7 @@ public sealed class CommitHookTests(DataTestDb testDb)
             await root.CompleteAsync();
         }
 
-        Assert.Equal(["session unit"], ran); // the innermost unit's own frame took its action, so its discard dropped it though the session unit kept
+        Assert.Equal(["session unit"], ran); // the innermost unit is a session unit of its own and took its action, so its discard dropped it though the unit around it kept
         Assert.Equal(0, await CountAsync());
     }
 
@@ -508,7 +510,7 @@ public sealed class CommitHookTests(DataTestDb testDb)
             var session = scope.ServiceProvider.GetRequiredService<IDataSession>();
             var context = scope.ServiceProvider.GetRequiredService<DataTestDbContext>();
             await using var root = await session.BeginAsync();
-            await context.OnCommittedAsync(Record(ran, "first"), "key"); // no library unit is open: the session owner takes it
+            await context.OnCommittedAsync(Record(ran, "first"), "key"); // the session owner takes it
             await context.OnCommittedAsync(Record(ran, "repeated"), "key");
             await context.OnCommittedAsync(Record(ran, "other"), "other");
             await root.CompleteAsync();
@@ -531,7 +533,7 @@ public sealed class CommitHookTests(DataTestDb testDb)
             {
                 await using (var inner = await session.BeginAsync(token))
                 {
-                    await context.OnCommittedAsync(Record(ran, "first"), "key"); // the session unit is deeper than the library unit: forwarded to it
+                    await context.OnCommittedAsync(Record(ran, "first"), "key"); // the library unit under the session is a session unit itself, and so is the one inside it: the innermost takes the action
                     await context.OnCommittedAsync(Record(ran, "repeated"), "key");
                     await context.OnCommittedAsync(Record(ran, "other"), "other");
                     await inner.CompleteAsync(token);
@@ -560,7 +562,7 @@ public sealed class CommitHookTests(DataTestDb testDb)
             });
             await context.InTransactionAsync(async token =>
             {
-                await context.OnCommittedAsync(Record(ran, "repeated"), "key"); // the first unit's frame is gone: only the session still holds the key
+                await context.OnCommittedAsync(Record(ran, "repeated"), "key"); // the first unit completed into the root session unit, which still holds the key
             });
             Assert.Empty(ran);
             await root.CompleteAsync();
@@ -827,14 +829,508 @@ public sealed class CommitHookTests(DataTestDb testDb)
         Assert.Equal(1, await CountAsync());
     }
 
-    private ServiceProvider BuildSessionProvider()
+    [Fact]
+    public async Task OnCommittedAsync_ShouldDropTheAction_WhenASessionUnitCompletesInsideAJoinedLibraryUnitThatIsDiscarded()
+    {
+        await using var provider = BuildSessionProvider();
+        var ran = new List<string>();
+        await using (var scope = provider.CreateAsyncScope())
+        {
+            var session = scope.ServiceProvider.GetRequiredService<IDataSession>();
+            var context = scope.ServiceProvider.GetRequiredService<DataTestDbContext>();
+            await using var root = await session.BeginAsync();
+            context.Widgets.Add(NewWidget("root"));
+            await context.SaveChangesAsync();
+            await context.InTransactionAsync<bool>(
+                async token =>
+                {
+                    await using (var inner = await session.BeginAsync(token))
+                    {
+                        context.Widgets.Add(NewWidget("discarded"));
+                        await context.SaveChangesAsync(token);
+                        await context.OnCommittedAsync(Record(ran, "completed session unit"));
+                        await inner.CompleteAsync(token);
+                    }
+                    return false; // the library unit discards what its completed session unit kept
+                },
+                keep: kept => kept);
+            await root.CompleteAsync();
+        }
+
+        Assert.Empty(ran); // the row is rolled back, so the action must not run
+        Assert.Equal(1, await CountAsync());
+    }
+
+    [Fact]
+    public async Task OnCommittedAsync_ShouldDropTheAction_WhenASessionUnitCompletesInsideAJoinedLibraryUnitThatThrows()
+    {
+        await using var provider = BuildSessionProvider();
+        var ran = new List<string>();
+        await using (var scope = provider.CreateAsyncScope())
+        {
+            var session = scope.ServiceProvider.GetRequiredService<IDataSession>();
+            var context = scope.ServiceProvider.GetRequiredService<DataTestDbContext>();
+            await using var root = await session.BeginAsync();
+            context.Widgets.Add(NewWidget("root"));
+            await context.SaveChangesAsync();
+            await Assert.ThrowsAsync<InvalidOperationException>(() => context.InTransactionAsync(async token =>
+            {
+                await using (var inner = await session.BeginAsync(token))
+                {
+                    context.Widgets.Add(NewWidget("lost"));
+                    await context.SaveChangesAsync(token);
+                    await context.OnCommittedAsync(Record(ran, "completed session unit"));
+                    await inner.CompleteAsync(token);
+                }
+                throw new InvalidOperationException("library unit failed");
+            }));
+            Assert.Equal(1, session.Depth); // the failed unit is settled, not left open
+            await root.CompleteAsync();
+        }
+
+        Assert.Empty(ran);
+        Assert.Equal(1, await CountAsync());
+    }
+
+    [Fact]
+    public async Task InTransactionAsync_ShouldOpenASessionUnit_WhenTheSessionOwnsTheTransaction()
+    {
+        await using var provider = BuildSessionProvider();
+        await using var scope = provider.CreateAsyncScope();
+        var session = scope.ServiceProvider.GetRequiredService<IDataSession>();
+        var context = scope.ServiceProvider.GetRequiredService<DataTestDbContext>();
+        await using var root = await session.BeginAsync();
+        int depthInside = 0;
+        int depthInsideKept = 0;
+
+        await context.InTransactionAsync(token =>
+        {
+            depthInside = session.Depth;
+            return Task.CompletedTask;
+        });
+        await context.InTransactionAsync<bool>(
+            token =>
+            {
+                depthInsideKept = session.Depth;
+                return Task.FromResult(false);
+            },
+            keep: kept => kept);
+
+        Assert.Equal(2, depthInside); // the root and the library unit
+        Assert.Equal(2, depthInsideKept);
+        Assert.Equal(1, session.Depth); // kept and discarded units are both settled
+        Assert.Equal(DataSessionState.Active, session.State);
+        await root.CompleteAsync();
+    }
+
+    [Fact]
+    public async Task OnRolledBack_ShouldRun_WhenAJoinedLibraryUnitUnderASessionIsDiscarded()
+    {
+        await using var provider = BuildSessionProvider();
+        var ran = new List<string>();
+        await using (var scope = provider.CreateAsyncScope())
+        {
+            var session = scope.ServiceProvider.GetRequiredService<IDataSession>();
+            var context = scope.ServiceProvider.GetRequiredService<DataTestDbContext>();
+            await using var root = await session.BeginAsync();
+
+            await context.InTransactionAsync<bool>(
+                token =>
+                {
+                    session.OnRolledBack(Record(ran, "discarded"));
+                    return Task.FromResult(false);
+                },
+                keep: kept => kept);
+            Assert.Equal(["discarded"], ran); // at the discard, not when the root settles
+
+            await Assert.ThrowsAsync<InvalidOperationException>(() => context.InTransactionAsync(token =>
+            {
+                session.OnRolledBack(Record(ran, "thrown"));
+                throw new InvalidOperationException("library unit failed");
+            }));
+            Assert.Equal(["discarded", "thrown"], ran);
+
+            await context.InTransactionAsync(token =>
+            {
+                session.OnRolledBack(Record(ran, "kept"));
+                return Task.CompletedTask;
+            });
+            await root.CompleteAsync();
+        }
+
+        Assert.Equal(["discarded", "thrown"], ran); // a kept unit's rollback actions move to the root, which commits
+    }
+
+    [Fact]
+    public async Task InTransactionAsync_ShouldRefuse_WhenASessionConnectionLeaseIsOpen()
+    {
+        await using var provider = BuildSessionProvider();
+        await using var scope = provider.CreateAsyncScope();
+        var session = scope.ServiceProvider.GetRequiredService<IDataSession>();
+        var context = scope.ServiceProvider.GetRequiredService<DataTestDbContext>();
+        var factory = scope.ServiceProvider.GetRequiredService<IDbConnectionFactory>();
+        await using var root = await session.BeginAsync();
+        bool workRan = false;
+
+        await using (await session.OpenConnectionAsync(factory))
+        {
+            var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => context.InTransactionAsync(token =>
+            {
+                workRan = true;
+                return Task.CompletedTask;
+            }));
+            Assert.Contains("connection leases", failure.Message);
+        }
+
+        Assert.False(workRan);
+        Assert.Equal(1, session.Depth);
+        await context.InTransactionAsync(token => Task.CompletedTask); // the lease is gone: the unit opens again
+        await root.CompleteAsync();
+    }
+
+    [Fact]
+    public async Task InTransactionAsync_ShouldCountTowardTheSessionMaxDepth()
+    {
+        await using var provider = BuildSessionProvider(sessionOptions: options => options.MaxDepth = 2);
+        await using var scope = provider.CreateAsyncScope();
+        var session = scope.ServiceProvider.GetRequiredService<IDataSession>();
+        var context = scope.ServiceProvider.GetRequiredService<DataTestDbContext>();
+        await using var root = await session.BeginAsync();
+        bool outerRan = false;
+        bool innerRan = false;
+
+        await context.InTransactionAsync(async token =>
+        {
+            outerRan = true; // root and this unit fill the two levels
+            var inSession = await Assert.ThrowsAsync<InvalidOperationException>(async () => await session.BeginAsync(token));
+            var inLibrary = await Assert.ThrowsAsync<InvalidOperationException>(() => context.InTransactionAsync(inner =>
+            {
+                innerRan = true;
+                return Task.CompletedTask;
+            }, token));
+            Assert.Contains("unit depth", inSession.Message);
+            Assert.Contains("unit depth", inLibrary.Message);
+        });
+
+        Assert.True(outerRan);
+        Assert.False(innerRan);
+        Assert.Equal(1, session.Depth);
+        await root.CompleteAsync();
+    }
+
+    [Fact]
+    public async Task InTransactionAsync_ShouldSettleTheRootNormally_WhenTheDiscardsSavepointRollbackFails()
+    {
+        await using var provider = BuildSessionProvider(builder => builder.AddInterceptors(new FailingSavepointRollbackInterceptor()));
+        await using var scope = provider.CreateAsyncScope();
+        var session = scope.ServiceProvider.GetRequiredService<IDataSession>();
+        var context = scope.ServiceProvider.GetRequiredService<DataTestDbContext>();
+        InvalidOperationException failure;
+
+        await using (await session.BeginAsync()) // disposed normally: the library unit left the stack, so the root settles
+        {
+            failure = await Assert.ThrowsAsync<InvalidOperationException>(() => context.InTransactionAsync<bool>(
+                async token =>
+                {
+                    context.Widgets.Add(NewWidget("discarded"));
+                    await context.SaveChangesAsync(token);
+                    return false;
+                },
+                keep: kept => kept));
+        }
+
+        Assert.Contains("savepoint rollback failed", failure.Message); // the real error, as a plain session unit surfaces it
+        Assert.Equal(0, session.Depth);
+        Assert.Equal(DataSessionState.RolledBack, session.State); // the unit's disposal rolled the whole transaction back
+        Assert.Equal(0, await CountAsync());
+    }
+
+    [Fact]
+    public async Task InTransactionAsync_ShouldRethrowTheWorkFailureAndSettleTheRoot_WhenTheSavepointRollbackFailsToo()
+    {
+        await using var provider = BuildSessionProvider(builder => builder.AddInterceptors(new FailingSavepointRollbackInterceptor()));
+        await using var scope = provider.CreateAsyncScope();
+        var session = scope.ServiceProvider.GetRequiredService<IDataSession>();
+        var context = scope.ServiceProvider.GetRequiredService<DataTestDbContext>();
+        InvalidOperationException failure;
+
+        await using (await session.BeginAsync()) // disposed normally: the library unit left the stack, so the root settles
+        {
+            failure = await Assert.ThrowsAsync<InvalidOperationException>(() => context.InTransactionAsync(async token =>
+            {
+                context.Widgets.Add(NewWidget("failed"));
+                await context.SaveChangesAsync(token);
+                throw new InvalidOperationException("work failed");
+            }));
+        }
+
+        Assert.Equal("work failed", failure.Message); // the cleanup failure never replaces the caller's exception
+        Assert.Equal(0, session.Depth);
+        Assert.Equal(DataSessionState.RolledBack, session.State);
+        Assert.Equal(0, await CountAsync());
+    }
+
+    [Fact]
+    public async Task InTransactionAsync_ShouldThrow_WhenASessionUnitIsLeftOpenInsideIt()
+    {
+        await using var provider = BuildSessionProvider();
+        await using var scope = provider.CreateAsyncScope();
+        var session = scope.ServiceProvider.GetRequiredService<IDataSession>();
+        var context = scope.ServiceProvider.GetRequiredService<DataTestDbContext>();
+        await session.BeginAsync(); // never disposed here: the failure below leaves the library unit open, so the scope's disposal rolls the transaction back
+        IDataUnit? leaked = null;
+
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => context.InTransactionAsync(async token =>
+        {
+            leaked = await session.BeginAsync(token);
+        }));
+
+        Assert.Contains("reverse opening order", failure.Message);
+        Assert.NotNull(leaked);
+    }
+
+    [Fact]
+    public async Task InTransactionAsync_ShouldAbandonTheUnit_WhenTheCompletingSaveFails()
+    {
+        var failing = new ToggleSaveInterceptor();
+        await using var provider = BuildSessionProvider(builder => builder.AddInterceptors(failing));
+        var ran = new List<string>();
+        await using (var scope = provider.CreateAsyncScope())
+        {
+            var session = scope.ServiceProvider.GetRequiredService<IDataSession>();
+            var context = scope.ServiceProvider.GetRequiredService<DataTestDbContext>();
+            await using var root = await session.BeginAsync();
+            context.Widgets.Add(NewWidget("root"));
+            await context.SaveChangesAsync();
+
+            var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => context.InTransactionAsync(async token =>
+            {
+                await context.OnCommittedAsync(Record(ran, "lost"));
+                context.Widgets.Add(NewWidget("unsaved"));
+                failing.Fail = true; // the save inside the unit's CompleteAsync fails
+                await Task.Yield();
+            }));
+            failing.Fail = false;
+
+            Assert.Contains("save failed", failure.Message);
+            Assert.Equal(1, session.Depth); // the unit was abandoned, not left open
+            Assert.Equal(DataSessionState.Active, session.State);
+            await root.CompleteAsync();
+        }
+
+        Assert.Empty(ran);
+        Assert.Equal(1, await CountAsync());
+    }
+
+    [Fact]
+    public async Task OnCommittedAsync_ShouldLetALaterRegistrationTakeTheKey_WhenTheLibraryUnitUnderASessionThatHeldItIsDiscarded()
+    {
+        await using var provider = BuildSessionProvider();
+        var ran = new List<string>();
+        await using (var scope = provider.CreateAsyncScope())
+        {
+            var session = scope.ServiceProvider.GetRequiredService<IDataSession>();
+            var context = scope.ServiceProvider.GetRequiredService<DataTestDbContext>();
+            await using var root = await session.BeginAsync();
+            await context.InTransactionAsync<bool>(
+                async token =>
+                {
+                    await context.OnCommittedAsync(Record(ran, "discarded"), "key");
+                    return false;
+                },
+                keep: kept => kept);
+            await context.OnCommittedAsync(Record(ran, "later"), "key"); // a discarded registration does not hold the key
+            await root.CompleteAsync();
+        }
+
+        Assert.Equal(["later"], ran);
+    }
+
+    [Fact]
+    public async Task OnCommittedAsync_ShouldRunARepeatedKeyOnce_WhenALibraryUnitAndASessionUnitAroundOrInsideItRegisterIt()
+    {
+        await using var provider = BuildSessionProvider();
+        var ran = new List<string>();
+        await using (var scope = provider.CreateAsyncScope())
+        {
+            var session = scope.ServiceProvider.GetRequiredService<IDataSession>();
+            var context = scope.ServiceProvider.GetRequiredService<DataTestDbContext>();
+            await using var root = await session.BeginAsync();
+            await context.InTransactionAsync(async token =>
+            {
+                await context.OnCommittedAsync(Record(ran, "library unit first"), "a"); // the library unit registers, then a session unit inside it
+                await using var inner = await session.BeginAsync(token);
+                await context.OnCommittedAsync(Record(ran, "session unit repeated"), "a");
+                await inner.CompleteAsync(token);
+            });
+            await context.InTransactionAsync(async token =>
+            {
+                await using (var inner = await session.BeginAsync(token))
+                {
+                    await context.OnCommittedAsync(Record(ran, "session unit first"), "b"); // a session unit registers and completes, then the library unit around it
+                    await inner.CompleteAsync(token);
+                }
+                await context.OnCommittedAsync(Record(ran, "library unit repeated"), "b");
+            });
+            await root.CompleteAsync();
+        }
+
+        Assert.Equal(["library unit first", "session unit first"], ran);
+    }
+
+    [Fact]
+    public async Task OnCommittedAsync_ShouldIgnoreTheSessionOfAnotherContext_WhenTwoContextsAreOpen()
+    {
+        await using var provider = BuildSessionProvider();
+        await using var scope = provider.CreateAsyncScope();
+        var session = scope.ServiceProvider.GetRequiredService<IDataSession>();
+        await using var other = TestDb.NewContext(); // a second context: the session owns the transaction of the first one only
+        var ran = new List<string>();
+        int depthInside = 0;
+
+        await using (await session.BeginAsync())
+        {
+            await other.OnCommittedAsync(Record(ran, "no unit")); // the other context has no unit: at once, never queued in the session's unit
+            Assert.Equal(["no unit"], ran);
+
+            await using var byHand = await other.Database.BeginTransactionAsync();
+            var refused = await Assert.ThrowsAsync<InvalidOperationException>(async () => await other.OnCommittedAsync(Record(ran, "refused")));
+            var inJoined = await Assert.ThrowsAsync<InvalidOperationException>(() => other.InTransactionAsync(async token =>
+            {
+                depthInside = session.Depth;
+                await other.OnCommittedAsync(Record(ran, "refused in a joined unit"));
+            }));
+            Assert.Contains("outside", refused.Message); // a transaction begun by hand is no session's, whichever session is open elsewhere
+            Assert.Contains("outside", inJoined.Message);
+        }
+
+        Assert.Equal(1, depthInside); // the joined unit on the other context never opened a unit of the session
+        Assert.Equal(["no unit"], ran);
+    }
+
+    [Fact]
+    public async Task OnCommittedAsync_ShouldRunOnce_WhenTheStrategyRerunsAnOwnedUnitThatAlreadyReturned()
     {
         var services = new ServiceCollection();
-        services.AddDbContext<DataTestDbContext>(TestDb.ApplyProvider);
+        services.AddDbContext<DataTestDbContext>(builder =>
+        {
+            TestDb.ApplyProvider(builder);
+            builder.ReplaceService<IExecutionStrategyFactory, RerunAfterReturnStrategyFactory>();
+        });
+        await using var provider = services.BuildServiceProvider();
+        await using var scope = provider.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<DataTestDbContext>();
+        var ran = new List<string>();
+        int attempts = 0;
+
+        await context.InTransactionAsync(async token =>
+        {
+            attempts++;
+            context.Widgets.Add(NewWidget("attempt " + attempts));
+            await context.SaveChangesAsync(token);
+            await context.OnCommittedAsync(Record(ran, "attempt " + attempts));
+        });
+
+        Assert.Equal(2, attempts);
+        Assert.Equal(["attempt 2"], ran); // the actions run outside the strategy, once, for the attempt it kept
+        Assert.Equal(2, await CountAsync()); // both attempts committed: the strategy reran a unit that had returned, as a lost commit acknowledgment makes it
+    }
+
+    [Fact]
+    public async Task InTransactionAsync_ShouldAbandonTheUnit_WhenTheCallersTokenIsCancelledInTheWork()
+    {
+        await using var provider = BuildSessionProvider();
+        await using var scope = provider.CreateAsyncScope();
+        var session = scope.ServiceProvider.GetRequiredService<IDataSession>();
+        var context = scope.ServiceProvider.GetRequiredService<DataTestDbContext>();
+        using var cancellation = new CancellationTokenSource();
+
+        await using (var root = await session.BeginAsync())
+        {
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => context.InTransactionAsync(
+                async token =>
+                {
+                    context.Widgets.Add(NewWidget("cancelled"));
+                    await context.SaveChangesAsync(CancellationToken.None);
+                    await cancellation.CancelAsync(); // the unit's completion gets the caller's token, so it refuses
+                },
+                cancellation.Token));
+
+            Assert.Equal(1, session.Depth); // the unit was abandoned, not left open
+            Assert.Equal(DataSessionState.Active, session.State);
+            await root.CompleteAsync();
+        }
+
+        Assert.Equal(0, await CountAsync());
+    }
+
+    [Fact]
+    public async Task InTransactionAsync_ShouldHandTheCallersTokenToTheWork_WhenTheSessionOwnsTheTransaction()
+    {
+        await using var provider = BuildSessionProvider();
+        await using var scope = provider.CreateAsyncScope();
+        var session = scope.ServiceProvider.GetRequiredService<IDataSession>();
+        var context = scope.ServiceProvider.GetRequiredService<DataTestDbContext>();
+        using var cancellation = new CancellationTokenSource();
+        CancellationToken received = CancellationToken.None;
+        bool cancelledInside = false;
+
+        await using (var root = await session.BeginAsync())
+        {
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => context.InTransactionAsync(
+                async token =>
+                {
+                    received = token;
+                    await cancellation.CancelAsync();
+                    cancelledInside = token.IsCancellationRequested; // the work sees the caller's cancellation
+                },
+                cancellation.Token));
+            await root.CompleteAsync();
+        }
+
+        Assert.Equal(cancellation.Token, received);
+        Assert.True(cancelledInside);
+    }
+
+    [Fact]
+    public async Task InTransactionAsync_ShouldNameTheSavepointSdkUnit_WhenTheSessionOwnsTheTransaction()
+    {
+        await using var provider = BuildSessionProvider();
+        await using var scope = provider.CreateAsyncScope();
+        var session = scope.ServiceProvider.GetRequiredService<IDataSession>();
+        var context = scope.ServiceProvider.GetRequiredService<DataTestDbContext>();
+        int rowsAfterTheRollback = -1;
+
+        await using (var root = await session.BeginAsync())
+        {
+            await context.InTransactionAsync(async token =>
+            {
+                context.Widgets.Add(NewWidget("rolled back by name"));
+                await context.SaveChangesAsync(token);
+                await context.Database.ExecuteSqlRawAsync("ROLLBACK TO SAVEPOINT sdk_unit_1", token); // the first unit under the root: raw SQL reaches the savepoint by its documented name
+                rowsAfterTheRollback = await context.Widgets.CountAsync(token);
+            });
+            await root.CompleteAsync();
+        }
+
+        Assert.Equal(0, rowsAfterTheRollback);
+        Assert.Equal(0, await CountAsync());
+    }
+
+    private ServiceProvider BuildSessionProvider(
+        Action<DbContextOptionsBuilder>? configure = null,
+        Action<DataSessionOptions>? sessionOptions = null)
+    {
+        var services = new ServiceCollection();
+        services.AddDbContext<DataTestDbContext>(builder =>
+        {
+            TestDb.ApplyProvider(builder);
+            configure?.Invoke(builder);
+        });
         services.AddSingleton(_ => NpgsqlDataSource.Create(TestDb.ConnectionString));
         services.AddSingleton<IDbConnectionFactory>(provider =>
             new DataSourceConnectionFactory(provider.GetRequiredService<NpgsqlDataSource>()));
-        services.AddDataSession<DataTestDbContext>();
+        services.AddDataSession<DataTestDbContext>(sessionOptions);
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = false });
     }
 
@@ -898,6 +1394,29 @@ public sealed class CommitHookTests(DataTestDb testDb)
         public DbSet<Note> Notes => Set<Note>();
     }
 
+    /// <summary>Fails every rollback to a savepoint, as a broken connection would.</summary>
+    private sealed class FailingSavepointRollbackInterceptor : DbTransactionInterceptor
+    {
+        public override ValueTask<InterceptionResult> RollingBackToSavepointAsync(
+            DbTransaction transaction,
+            TransactionEventData eventData,
+            InterceptionResult result,
+            CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("the savepoint rollback failed");
+    }
+
+    /// <summary>Fails every save while <see cref="Fail"/> is set.</summary>
+    private sealed class ToggleSaveInterceptor : SaveChangesInterceptor
+    {
+        public bool Fail { get; set; }
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData,
+            InterceptionResult<int> result,
+            CancellationToken cancellationToken = default) =>
+            Fail ? throw new InvalidOperationException("the save failed") : base.SavingChangesAsync(eventData, result, cancellationToken);
+    }
+
     /// <summary>Fails the commit call, as a dropped connection would leave its outcome unknown.</summary>
     private sealed class FailingCommitInterceptor : DbTransactionInterceptor
     {
@@ -907,5 +1426,32 @@ public sealed class CommitHookTests(DataTestDb testDb)
             InterceptionResult result,
             CancellationToken cancellationToken = default) =>
             throw new InvalidOperationException("the commit failed");
+    }
+
+    /// <summary>A retrying strategy that reruns the operation after its first attempt returned, as a lost commit acknowledgment makes a real one do.</summary>
+    private sealed class RerunAfterReturnStrategy : IExecutionStrategy
+    {
+        public bool RetriesOnFailure => true;
+
+        public TResult Execute<TState, TResult>(
+            TState state,
+            Func<DbContext, TState, TResult> operation,
+            Func<DbContext, TState, ExecutionResult<TResult>>? verifySucceeded) =>
+            throw new NotSupportedException();
+
+        public async Task<TResult> ExecuteAsync<TState, TResult>(
+            TState state,
+            Func<DbContext, TState, CancellationToken, Task<TResult>> operation,
+            Func<DbContext, TState, CancellationToken, Task<ExecutionResult<TResult>>>? verifySucceeded,
+            CancellationToken cancellationToken)
+        {
+            _ = await operation(null!, state, cancellationToken);
+            return await operation(null!, state, cancellationToken);
+        }
+    }
+
+    private sealed class RerunAfterReturnStrategyFactory : IExecutionStrategyFactory
+    {
+        public IExecutionStrategy Create() => new RerunAfterReturnStrategy();
     }
 }

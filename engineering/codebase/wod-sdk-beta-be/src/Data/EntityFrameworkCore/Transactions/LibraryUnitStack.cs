@@ -1,6 +1,5 @@
 using System.Runtime.CompilerServices;
 using Microsoft.EntityFrameworkCore;
-using WoD.Sdk.Beta.Be.Data.Sessions;
 
 namespace WoD.Sdk.Beta.Be.Data.EntityFrameworkCore.Transactions;
 
@@ -40,21 +39,18 @@ internal sealed class LibraryUnitStack
     /// <summary>Opens the frame of a unit that owns its transaction, or has none (a non-relational provider).</summary>
     internal CommitHookFrame PushOwned()
     {
-        return Push(new CommitHookFrame { Foreign = false, Session = null, SessionDepth = 0 });
+        return Push(new CommitHookFrame { Foreign = false });
     }
 
-    /// <summary>Opens the frame of a unit that joins the current transaction: its parent frame, the session that owns it, or a transaction begun by hand.</summary>
-    /// <remarks>Notes the session's depth now, so a session unit opened inside this unit later shows as deeper than the frame.</remarks>
-    internal CommitHookFrame PushJoined(DbContext context)
+    /// <summary>Opens the frame of a unit that joins a transaction no data session owns: a child of the parent frame, or a foreign frame.</summary>
+    /// <remarks>
+    ///   A transaction a session owns never gets a frame: its joined units are session units, and the session holds their actions.
+    ///   A joined unit with no parent frame found its transaction begun by hand, so its commit cannot be observed.
+    /// </remarks>
+    internal CommitHookFrame PushJoined()
     {
         CommitHookFrame? parent = Top;
-        if (parent is not null)
-        {
-            return Push(new CommitHookFrame { Foreign = parent.Foreign, Session = parent.Session, SessionDepth = parent.Session?.Depth ?? 0 });
-        }
-        return DataSessionOwners.TryGet(context, out IDataSession? session)
-            ? Push(new CommitHookFrame { Foreign = false, Session = session, SessionDepth = session.Depth })
-            : Push(new CommitHookFrame { Foreign = true, Session = null, SessionDepth = 0 });
+        return Push(new CommitHookFrame { Foreign = parent?.Foreign ?? true });
     }
 
     /// <summary>Queues an action in the innermost frame unless a frame already holds the key.</summary>
@@ -79,35 +75,18 @@ internal sealed class LibraryUnitStack
         }
     }
 
-    /// <summary>Closes a kept joined unit's frame and hands its actions to the parent frame, or to the session unit that now encloses it.</summary>
-    /// <remarks>
-    ///   The session takes them when no parent frame is left, or when a session unit was opened between the parent and this frame:
-    ///   that unit's abandon must drop them, and a parent frame knows nothing of it.
-    /// </remarks>
-    internal async ValueTask MoveToParentAsync(CommitHookFrame frame)
+    /// <summary>Closes a kept joined unit's frame and hands its actions to the parent frame.</summary>
+    /// <remarks>A joined frame with no parent is foreign, and a foreign frame refuses registrations, so it holds nothing to hand over.</remarks>
+    internal void MoveToParent(CommitHookFrame frame)
     {
-        CommitHook[] hooks;
-        IDataSession? forwardTo = null;
         lock (_gate)
         {
             _frames.Remove(frame);
-            hooks = [.. frame.Hooks];
+            CommitHook[] hooks = [.. frame.Hooks];
             frame.Hooks.Clear();
-            CommitHookFrame? parent = _frames.Count == 0 ? null : _frames[^1];
-            if (parent is not null && frame.SessionDepth <= parent.SessionDepth)
+            if (_frames.Count > 0)
             {
-                parent.Hooks.AddRange(hooks);
-            }
-            else
-            {
-                forwardTo = frame.Session;
-            }
-        }
-        if (forwardTo is not null)
-        {
-            foreach (CommitHook hook in hooks)
-            {
-                await forwardTo.OnCommittedAsync(hook.Action, hook.Key).ConfigureAwait(false);
+                _frames[^1].Hooks.AddRange(hooks);
             }
         }
     }
@@ -127,12 +106,6 @@ internal sealed class CommitHookFrame
 {
     /// <summary>Gets a value indicating whether the transaction was begun outside the SDK, so its commit cannot be observed.</summary>
     internal required bool Foreign { get; init; }
-
-    /// <summary>Gets the data session that owns the transaction this frame's root joined, if any.</summary>
-    internal required IDataSession? Session { get; init; }
-
-    /// <summary>Gets the session's depth when this frame opened; a deeper session now means a session unit was opened inside this unit.</summary>
-    internal required int SessionDepth { get; init; }
 
     internal List<CommitHook> Hooks { get; } = [];
 

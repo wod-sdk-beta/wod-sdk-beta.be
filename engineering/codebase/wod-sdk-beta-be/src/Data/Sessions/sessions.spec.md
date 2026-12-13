@@ -26,6 +26,13 @@ navigation collections or external references. If the restore itself fails, the 
 A root abandonment, a faulted session or a failed rollback still clears the whole tracker.
 Units settle in reverse opening order. Nesting is bounded by `MaxDepth`.
 
+A joined [`DbContext.InTransactionAsync`](../EntityFrameworkCore/Transactions/transactions.md#under-a-data-session) unit on a
+context whose transaction a session owns is a unit of that session: it opens through `BeginAsync` and settles through
+`CompleteAsync` (kept) or `AbandonAsync` (discarded, thrown, or a failed completion). It therefore counts toward `MaxDepth` and
+`Depth`, refuses to open or settle while a connection lease is open, names its savepoint `sdk_unit_N`, runs its `OnRolledBack`
+actions when it discards, and, when its savepoint rollback fails, faults the session and rolls the whole transaction back so the
+root unit still settles. A session unit left open inside it makes it throw instead of rolling back past it.
+
 `DisposeAsync` never throws: a failed or timed-out rollback is logged (3301) and the hooks still run. Disposing while
 another session operation is running logs 3304 and returns, leaving the transaction to the context's disposal.
 
@@ -49,7 +56,7 @@ savepoints do not collect actions, and callers must not register success actions
 Nested rollback discards its commit actions and runs its rollback actions. Nested completion moves
 both lists to the parent. A repeated key retains the shallowest surviving commit action.
 `OnRolledBack(action)` registers compensation for the current explicit unit.
-Library code that cannot own a session registers the same deferral with `context.OnCommittedAsync(action, key)`: it queues in its `InTransactionAsync` unit, forwards here when a session unit is open on the context, and is described in [context transactions](../EntityFrameworkCore/Transactions/transactions.md#commit-hooks).
+Library code that cannot own a session registers the same deferral with `context.OnCommittedAsync(action, key)`: inside a session's transaction it lands here, in the current unit (an `InTransactionAsync` unit there is a session unit, see Units), and otherwise queues in its `InTransactionAsync` unit; it is described in [context transactions](../EntityFrameworkCore/Transactions/transactions.md#commit-hooks).
 
 Hooks run after successful commit or rollback (and after the rollback in `DisposeAsync`), each with its own timeout and isolated exception handling.
 Hook failures are logged and counted; they never report a committed transaction as rolled back.
@@ -79,7 +86,7 @@ await session.OnCommittedAsync(token => cache.RemoveAsync(cacheKey, token), cach
 await unit.CompleteAsync(ct);
 ```
 
-Library code that cannot rely on a host's `AddDataSession` uses [`DbContext.InTransactionAsync`](../EntityFrameworkCore/Transactions/transactions.md): it joins the current transaction through a savepoint or begins its own.
+Library code that cannot rely on a host's `AddDataSession` uses [`DbContext.InTransactionAsync`](../EntityFrameworkCore/Transactions/transactions.md): under a session it runs as a session unit, otherwise it joins the current transaction through a savepoint or begins its own.
 
 Full-row Dapper-to-EF materialization, graph merging, manual repository flush mode, cache adapters,
 and arbitrary external savepoints are outside this contract. The larger data-vector design retains

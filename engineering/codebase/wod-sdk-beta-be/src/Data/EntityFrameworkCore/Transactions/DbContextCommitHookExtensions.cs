@@ -13,9 +13,8 @@ public static class DbContextCommitHookExtensions
     /// <param name="action">An idempotent callback honoring its own cancellation token.</param>
     /// <param name="dedupKey">An optional key; a repeated key keeps the shallowest surviving registration.</param>
     /// <remarks>
-    ///   - inside <c>InTransactionAsync</c>: queued in the innermost unit; a kept joined unit moves its actions to the parent, a discarded one drops them
-    ///   - a session unit opened inside such a unit takes the actions registered while it is the current unit, so its abandon drops them
-    ///   - inside an open <see cref="IDataSession"/> unit on the same context: forwarded to <see cref="IDataSession.OnCommittedAsync"/>
+    ///   - inside <c>InTransactionAsync</c> that owns its transaction or joins a unit that does: queued in the innermost unit; a kept joined unit moves its actions to the parent, a discarded one drops them
+    ///   - inside an open <see cref="IDataSession"/> unit on the same context, including a joined <c>InTransactionAsync</c> unit, which runs as a session unit: queued by <see cref="IDataSession.OnCommittedAsync"/> in the innermost session unit, so its abandon drops them
     ///   - no transaction: runs at once
     ///   - each action runs with its own timeout; a failure is logged, never thrown; an uncertain commit discards the actions
     /// </remarks>
@@ -33,10 +32,6 @@ public static class DbContextCommitHookExtensions
             if (frame.Foreign)
             {
                 throw Unobservable();
-            }
-            if (frame.Session is { } session && session.Depth > frame.SessionDepth)
-            {
-                return session.OnCommittedAsync(action, dedupKey); // a session unit opened inside this unit owns the action: its abandon drops it
             }
             stack.Register(action, dedupKey);
             return ValueTask.CompletedTask;
