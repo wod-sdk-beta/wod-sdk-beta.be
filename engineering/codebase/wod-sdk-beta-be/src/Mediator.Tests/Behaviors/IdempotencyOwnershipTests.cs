@@ -3,6 +3,7 @@ using WoD.Sdk.Beta.Be.Foundation.Errors;
 using WoD.Sdk.Beta.Be.Foundation.Results;
 using WoD.Sdk.Beta.Be.Identity.CurrentUser;
 using WoD.Sdk.Beta.Be.Mediator.Idempotency;
+using WoD.Sdk.Beta.Be.Idempotency;
 using WoD.Sdk.Beta.Be.Mediator.Result;
 using WoD.Sdk.Beta.Be.Tenancy.Core;
 using Xunit;

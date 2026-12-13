@@ -196,4 +196,4 @@ Behavior A (registered first)  [outer]
 ## See also
 
 - [Mediator.standard.md](./Mediator.standard.md)
-- Pre-built behaviors: `Mediator.Validation`, `Mediator.Logging`, `Mediator.Authorization`, `Mediator.Idempotency`
+- Pre-built behaviors: `Mediator.Validation`, `Mediator.Logging`, `Mediator.Authorization`, `Mediator.Idempotency` (its stores live in the [Idempotency](../Idempotency/idempotency.md) area)

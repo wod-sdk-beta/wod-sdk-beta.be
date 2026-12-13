@@ -1,8 +1,4 @@
-using Microsoft.Extensions.Caching.Memory;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
-
-namespace WoD.Sdk.Beta.Be.Mediator.Idempotency;
+namespace WoD.Sdk.Beta.Be.Idempotency;
 
 /// <summary>Defines storage abstraction for idempotency dedup. Implement to plug Redis / SQL / etc.</summary>
 public interface IIdempotencyRepository

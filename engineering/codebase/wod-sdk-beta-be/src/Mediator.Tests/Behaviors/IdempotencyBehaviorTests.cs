@@ -2,6 +2,7 @@ using AwesomeAssertions;
 using Microsoft.Extensions.Caching.Memory;
 using WoD.Sdk.Beta.Be.Mediator;
 using WoD.Sdk.Beta.Be.Mediator.Idempotency;
+using WoD.Sdk.Beta.Be.Idempotency;
 using Xunit;
 
 namespace WoD.Sdk.Beta.Be.Mediator.Tests.Behaviors;

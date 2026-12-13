@@ -8,6 +8,7 @@ using WoD.Sdk.Beta.Be.Foundation.Errors;
 using WoD.Sdk.Beta.Be.Mediator;
 using WoD.Sdk.Beta.Be.Mediator.DataUnits;
 using WoD.Sdk.Beta.Be.Mediator.Idempotency;
+using WoD.Sdk.Beta.Be.Idempotency;
 using WoD.Sdk.Beta.Be.Mediator.Result;
 using WoD.Sdk.Beta.Be.Testing.Data.EntityFrameworkCore;
 

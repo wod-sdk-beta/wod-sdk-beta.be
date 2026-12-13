@@ -1,4 +1,4 @@
-namespace WoD.Sdk.Beta.Be.Mediator.Idempotency;
+namespace WoD.Sdk.Beta.Be.Idempotency;
 
 /// <summary>Holds one cached response and the contract under which it was acquired.</summary>
 internal sealed record CachedIdempotentResponse

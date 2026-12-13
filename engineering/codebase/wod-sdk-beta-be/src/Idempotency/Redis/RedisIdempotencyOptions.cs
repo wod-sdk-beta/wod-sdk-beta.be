@@ -1,13 +1,13 @@
 using System.Text.Json;
 
-namespace WoD.Sdk.Beta.Be.Mediator.Idempotency;
+namespace WoD.Sdk.Beta.Be.Idempotency.Redis;
 
 /// <summary>Holds the Redis connection, key prefix, in-progress lease and response serializer for Redis idempotency.</summary>
-/// <remarks>Set in code with <c>AddRedisIdempotencyRepository(o => …)</c> or in the host section <c>Mediator:Idempotency:Redis</c>, applied last.</remarks>
+/// <remarks>Set in code with <c>AddRedisIdempotencyRepository(o => …)</c> or in the host section <c>Idempotency:Redis</c>, applied last.</remarks>
 public sealed record RedisIdempotencyOptions
 {
     /// <summary>The host configuration section.</summary>
-    public const string SectionName = "Mediator:Idempotency:Redis";
+    public const string SectionName = "Idempotency:Redis";
 
     /// <summary>Gets or sets the Redis connection string; null uses a registered <c>IConnectionMultiplexer</c>.</summary>
     public string? ConnectionString { get; set; }

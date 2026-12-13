@@ -4,7 +4,7 @@ using System.Text.Json;
 using StackExchange.Redis;
 using WoD.Sdk.Beta.Be.Foundation.Errors;
 
-namespace WoD.Sdk.Beta.Be.Mediator.Idempotency;
+namespace WoD.Sdk.Beta.Be.Idempotency.Redis;
 
 /// <summary>
 /// Accesses idempotency records in Redis: one hash per key digest, written by Lua scripts so acquisition, storage and

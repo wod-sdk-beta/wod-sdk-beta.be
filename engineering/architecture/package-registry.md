@@ -160,7 +160,8 @@ publication was recorded in the adoption track. Consumer upgrades are separate.
 | `WoD.Sdk.Beta.Be.Mediator.Validation` | `AddMediatorValidationBehavior()` — FluentValidation pipeline behavior | shipped |
 | `WoD.Sdk.Beta.Be.Mediator.Logging` | `AddMediatorLoggingBehavior()` — source-gen `[LoggerMessage]` request/response logging | shipped |
 | `WoD.Sdk.Beta.Be.Mediator.Authorization` | `AddMediatorAuthorizationBehavior()` + `IRequireAuthorization` marker | shipped |
-| `WoD.Sdk.Beta.Be.Mediator.Idempotency` | `AddMediatorDeduplicatingInterceptor()` + `IIdempotent` + `IIdempotencyRepository`; ownership-token contract since `10.0.59-beta`; durable `AddSqlIdempotencyRepository()` (PostgreSQL/SQLite, leases) implemented, unreleased; durable `AddRedisIdempotencyRepository` (Lua-atomic, lease by expiry, 2026-09-28) | shipped |
+| `WoD.Sdk.Beta.Be.Mediator.Idempotency` | `AddMediatorDeduplicatingInterceptor()` + `IIdempotent`; the stores left for `WoD.Sdk.Beta.Be.Idempotency` (2026-12) | shipped |
+| `WoD.Sdk.Beta.Be.Idempotency` | `IIdempotencyRepository` + in-memory default (`AddIdempotencyStore()`, ownership-token contract since `10.0.59-beta`); `.Sql` durable `AddSqlIdempotencyRepository()` (PostgreSQL/SQLite, leases) implemented, unreleased; `.Redis` durable `AddRedisIdempotencyRepository` (Lua-atomic, lease by expiry, 2026-09-28; section `Idempotency:Redis`); depends on neither Mediator nor Web | shipped |
 
 - Identity (accounts, sign-in, OTP, OAuth, API keys, current user, guest sessions) left core on 2026-10-27; it ships as `WoD.Sdk.Beta.Be.Identity.*` from [wod-sdk-beta.identity](https://github.com/wod-sdk-beta/wod-sdk-beta.identity).
 

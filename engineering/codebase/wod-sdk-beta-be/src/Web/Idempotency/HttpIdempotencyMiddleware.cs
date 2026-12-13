@@ -4,7 +4,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using WoD.Sdk.Beta.Be.Foundation.Errors;
-using WoD.Sdk.Beta.Be.Mediator.Idempotency;
+using WoD.Sdk.Beta.Be.Idempotency;
 using WoD.Sdk.Beta.Be.Tenancy.Core;
 using WoD.Sdk.Beta.Be.Web.Buffering;
 

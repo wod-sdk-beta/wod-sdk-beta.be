@@ -6,6 +6,7 @@ using WoD.Sdk.Beta.Be.Foundation.Errors;
 using WoD.Sdk.Beta.Be.Foundation.Results;
 using WoD.Sdk.Beta.Be.Mediator.ExceptionHandling;
 using WoD.Sdk.Beta.Be.Mediator.Idempotency;
+using WoD.Sdk.Beta.Be.Idempotency;
 using WoD.Sdk.Beta.Be.Mediator.Result;
 using Xunit;
 using PlainResult = WoD.Sdk.Beta.Be.Foundation.Results.Result;

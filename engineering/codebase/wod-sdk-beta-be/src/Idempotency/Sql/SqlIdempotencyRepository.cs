@@ -5,7 +5,7 @@ using Dapper;
 using WoD.Sdk.Beta.Be.Data.Abstractions;
 using WoD.Sdk.Beta.Be.Foundation.Errors;
 
-namespace WoD.Sdk.Beta.Be.Mediator.Idempotency;
+namespace WoD.Sdk.Beta.Be.Idempotency.Sql;
 
 /// <summary>
 /// Accesses idempotency records in a SQL table (PostgreSQL or SQLite) through the autonomous

@@ -65,6 +65,7 @@ wod-sdk-beta.be/
                 ├── Observability/ Web/         ← P1
                 ├── Mediator/                   ← P2 (Identity lives in wod-sdk-beta.identity)
                 ├── Data/ Caching/ Http/        ← P3
+                ├── Idempotency/                ← idempotency stores (in-memory, .Sql, .Redis); no Mediator or Web dependency
                 ├── Messaging/ Jobs/ Comms/     ← P4
                 ├── Tenancy/ Ai/ FeatureFlags/  ← P5
                 ├── Realtime/ Storage/          ← P6

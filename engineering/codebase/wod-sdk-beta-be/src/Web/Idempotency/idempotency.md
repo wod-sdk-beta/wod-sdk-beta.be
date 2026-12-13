@@ -16,7 +16,7 @@ Idempotency-Key: 7f9c1c1e-…
   status, content type and body with `Idempotent-Replayed: true`.
 - The same key with another body answers `422`; a retry racing the unfinished original answers `409`.
 - Server errors, exceptions and oversized or streamed responses are not stored, so their retries execute again.
-- Storage is `IIdempotencyRepository`: in-memory by default; `AddSqlIdempotencyRepository()` shares keys across hosts.
+- Storage is `IIdempotencyRepository` from the [Idempotency](../../Idempotency/idempotency.md) area (`WoD.Sdk.Beta.Be.Idempotency`): in-memory by default; `AddSqlIdempotencyRepository()` (`…Idempotency.Sql`) shares keys across hosts.
 - Requests without the header are untouched; the mediator's `IIdempotent` deduplication is a separate, in-process seam.
 
 ## Key and replay

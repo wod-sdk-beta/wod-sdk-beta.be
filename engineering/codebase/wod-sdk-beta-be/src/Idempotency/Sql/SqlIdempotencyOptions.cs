@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace WoD.Sdk.Beta.Be.Mediator.Idempotency;
+namespace WoD.Sdk.Beta.Be.Idempotency.Sql;
 
 /// <summary>Holds the durable idempotency table, the in-progress lease and the response serializer settings.</summary>
 public sealed record SqlIdempotencyOptions

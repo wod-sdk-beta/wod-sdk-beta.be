@@ -1,7 +1,7 @@
 using Microsoft.Extensions.Caching.Memory;
 using WoD.Sdk.Beta.Be.Foundation.Errors;
 
-namespace WoD.Sdk.Beta.Be.Mediator.Idempotency;
+namespace WoD.Sdk.Beta.Be.Idempotency;
 
 /// <summary>Accesses process-local idempotency ownership and expiring response records.</summary>
 /// <remarks>

@@ -49,4 +49,4 @@ exception interceptor pass through, so a module's opt-out survives the service's
 ## See also
 
 - [Standard](./Mediator.standard.md) · [Spec](./Mediator.spec.md)
-- Companion behaviors: `Mediator.Validation`, `Mediator.Logging`, `Mediator.Authorization`, `Mediator.Idempotency`
+- Companion behaviors: `Mediator.Validation`, `Mediator.Logging`, `Mediator.Authorization`, `Mediator.Idempotency` (its stores live in the [Idempotency](../Idempotency/idempotency.md) area)

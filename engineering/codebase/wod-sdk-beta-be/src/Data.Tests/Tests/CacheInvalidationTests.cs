@@ -12,6 +12,7 @@ using WoD.Sdk.Beta.Be.Data.EntityFrameworkCore;
 using WoD.Sdk.Beta.Be.Data.Notifications;
 using WoD.Sdk.Beta.Be.Data.Tests.Harness;
 using WoD.Sdk.Beta.Be.Mediator.Idempotency;
+using WoD.Sdk.Beta.Be.Idempotency;
 using WoD.Sdk.Beta.Be.Testing.Data.EntityFrameworkCore;
 
 namespace WoD.Sdk.Beta.Be.Data.Tests.Tests;

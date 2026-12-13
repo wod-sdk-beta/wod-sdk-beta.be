@@ -213,6 +213,13 @@ Migrations spec (`wod-ws/ideas/migrations-analysis-2026-10/migrations-spec.md` Â
 | Aspire playground end-to-end smoke | engineering | Nothing runs the wrappers end to end |
 | Finish strict enum input in minimal APIs, `[Flags]` query values and enum dictionary keys, then move the `AddJsonStringEnums()` hosts onto the SDK preset | fix | Minimal APIs and `[Flags]` query values still accept numbers; short-form query and form keys (`?d[key]=value`) of a `Dictionary<TEnum,_>` bind unchecked, comma and undefined numbers included. `AddControllersWithSdkJson` rejects comma and numeric enum values since `b189cb0`. Hosts to move: Wheelhouse, Secrets Vault, TransportBrain |
 | Remove the legacy settings-file fallback in `AddSettingsFiles` | engineering | A deployed host without `appsettings.Target.json` still reads `appsettings.Local.json`, which bundles before pipelines v0.7.0 mount; drop it once every product publishes on v0.7.0 or later |
+| One current-actor seam: keep `ICurrentPrincipal`, drop `ICurrentUserService` (audit BE1-27) | engineering | L, breaking: `Abstractions/Identity/CurrentUser/ICurrentUserService.cs` and `CurrentPrincipal/ICurrentPrincipal.cs` coexist; 9 files in identity, files, events and ForeverPin use `ICurrentUserService`; belongs with identity's I6 decomposition |
+| Outbound webhook retries through a durable store, not in the publisher call (audit BE3-34) | engineering | M with a schema change: `Messaging/Webhooks/WebhookPublisher.cs:20` awaits every delivery's retry loop; use the outbox or the scheduled store; identity's signal volume tolerates the in-process wait |
+| Copy-free image buffers and a bounded probe prefix (audit BE4-25) | engineering | Performance only: `Media/Images/SkiaImageService.cs:185` `SKData.CreateCopy`; no consumer; needs a memory benchmark to prove the gain |
+| One shared response buffer for conditional requests and idempotency (audit BE1-30) | engineering | Cross-middleware contract; `BoundedResponseBufferStream`'s sync write and flush are fixed in B5 P8 |
+| Server-side `now()` for the Postgres distributed cache (audit BE2-31) | engineering | The app clock stays (D20) so `FakeTimeProvider` tests and NTP-synced replicas agree; revisit when a replica's clock drifts. `Caching/Postgres/PostgresDistributedCache.cs` |
+| Keep verb arguments out of `CreateBuilder` on `ServiceHost` (audit BE1-22) | engineering | Not done, by decision D12: command-line config overrides on a verb are a feature; only an unknown positional first argument exits 2. Revisit if a verb must run on clean configuration |
+| Ollama `AiPipelineOptions` from configuration (audit BE4-30) | engineering | Kept as per-registration code values (D28); bind a section only when a host asks to change them without a rebuild |
 
 ---
 
@@ -238,7 +245,7 @@ Migrations spec (`wod-ws/ideas/migrations-analysis-2026-10/migrations-spec.md` Â
 | GitHub client reads a repository's default branch | feature | Wheelhouse catalog import assumes `main` because `IGitHubClient` can't read it |
 | Minimal-API binding refuses a missing required member with 400 | fix | Identity: a JSON body without a `required` member, such as `identifier`, answers 500 today |
 | `MailKitEmailBroker` builds the message inside its `try` | fix | Identity: an unparsable address throws `ParseException` before the `try`, so a caller that already wrote answers 500; Identity now validates first |
-| Migration history `version` column wider than `varchar(20)`, so a stamp keeps `+commit` | fix | Ocharo Desk (sweep D-32, 2026-11-09): stamps drop `+commit` today; the change alters every product's history table through each dialect's upgrade path |
+| Migration history `version` column wider than `varchar(20)`, so a stamp keeps `+commit` (audit BE2-24) | fix | Ocharo Desk (sweep D-32, 2026-11-09): stamps drop `+commit` today; the change alters every product's history table through each dialect's upgrade path |
 | Worker host beside `ServiceHost` that answers `config check` | feature | Ocharo Desk's jobs worker (sweep D-14, 2026-11-09): it gets no `configCheck` deploy item today |
 | SPA fallback answers 405, not 404, for a known path with the wrong method | fix | Ocharo Assets on `10.0.107-beta` (2026-11-09) |
 
@@ -252,3 +259,6 @@ Migrations spec (`wod-ws/ideas/migrations-analysis-2026-10/migrations-spec.md` Â
 | Dogfood the identity slices in Haven.Auth | product | Identity build step 10 â€” [identity](../research/identity/identity-architecture.md) |
 | Adopt `Media.Pdf` and `Media.Word` in pdf-editor | product | The extraction source proves parity first â€” [images and PDF](../research/media/images-and-pdf.md) |
 | Adopt `app migrate` in Identity, dropping `HostConfiguration.MigrateAsync` | product | Two lines in `Program.cs`; then each product in M48's order â€” [commands](../codebase/wod-sdk-beta-be/src/Data/Migrations/Commands/commands.md) |
+| Move products off `ApplyPendingAsync` so it can be removed (audit B2b follow-up) | engineering | About 20 product repos still call it (`rg ApplyPendingAsync` over the workbench, 2026-12-13: ventures, platform, ForeverPin, Haven, Sift, ai domain repo); move each to `app migrate` per [commands](../codebase/wod-sdk-beta-be/src/Data/Migrations/Commands/commands.md) |
+| Identity adopts `ITelegramBroker`, dropping its own Telegram sender (audit BE3-23, B6 P2) | engineering | Outside the be repo, once B6 P2 ships `Comms/Telegram`: `TelegramNoticeSender` calls `ITelegramBroker` and keeps its ledger writes; the SDK half is D22 |
+| Identity opts its 5 raw outbound clients into `OutboundHttpDefaults` (B5 P10) | engineering | Outside the be repo, once B5 P10 ships `OutboundHttpDefaults`; no SDK change, identity's clients stay raw until it moves them |

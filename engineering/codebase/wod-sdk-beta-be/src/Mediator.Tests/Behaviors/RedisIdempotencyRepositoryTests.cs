@@ -2,7 +2,9 @@ using AwesomeAssertions;
 using StackExchange.Redis;
 using Testcontainers.Redis;
 using WoD.Sdk.Beta.Be.Foundation.Errors;
-using WoD.Sdk.Beta.Be.Mediator.Idempotency;
+using WoD.Sdk.Beta.Be.Idempotency;
+using WoD.Sdk.Beta.Be.Idempotency.Redis;
+using WoD.Sdk.Beta.Be.Mediator.Result;
 using Xunit;
 
 namespace WoD.Sdk.Beta.Be.Mediator.Tests.Behaviors;
@@ -66,6 +68,19 @@ public sealed class RedisIdempotencyRepositoryTests : IAsyncLifetime
             .Should().ThrowAsync<InvalidOperationException>("the lease passed to another host");
         await _hostA.StoreAsync("order-2", third, null, TimeSpan.FromMinutes(1), default);
         (await _hostB.TryAcquireAsync("order-2", typeof(Receipt), default)).CachedResponse.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task RedisIdempotencyRepository_ShouldReplayAnAppResultOfT()
+    {
+        var receipt = new Receipt { Number = "R-9", Total = 4m };
+        var (_, _, ownership) = await _hostA.TryAcquireAsync("order-3", typeof(AppResult<Receipt>), default);
+        await _hostA.StoreAsync("order-3", ownership, AppResult<Receipt>.Ok(receipt), TimeSpan.FromMinutes(5), default);
+
+        var (acquired, cached, _) = await _hostB.TryAcquireAsync("order-3", typeof(AppResult<Receipt>), default);
+
+        acquired.Should().BeFalse();
+        cached.Should().BeOfType<AppResult<Receipt>.Success>().Which.Data.Should().Be(receipt);
     }
 
     private sealed record Receipt

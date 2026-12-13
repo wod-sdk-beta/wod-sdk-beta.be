@@ -2,7 +2,8 @@ using Npgsql;
 using WoD.Sdk.Beta.Be.Data.Abstractions;
 using WoD.Sdk.Beta.Be.Data.Tests.Harness;
 using WoD.Sdk.Beta.Be.Foundation.Errors;
-using WoD.Sdk.Beta.Be.Mediator.Idempotency;
+using WoD.Sdk.Beta.Be.Idempotency;
+using WoD.Sdk.Beta.Be.Idempotency.Sql;
 using WoD.Sdk.Beta.Be.Testing.Data.EntityFrameworkCore;
 
 namespace WoD.Sdk.Beta.Be.Data.Tests.Tests;

@@ -1,4 +1,4 @@
-namespace WoD.Sdk.Beta.Be.Mediator.Idempotency;
+namespace WoD.Sdk.Beta.Be.Idempotency;
 
 /// <summary>Holds the replay lifetime and the in-progress lease the deduplicating interceptor and the in-memory store use.</summary>
 public sealed record IdempotencyOptions
