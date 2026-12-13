@@ -282,7 +282,7 @@ public sealed class PdfSharpPdfService(IOptionsMonitor<PdfOptions> options, IIma
     public async Task<IReadOnlyList<PdfFormField>> ReadFormAsync(Stream pdf, CancellationToken cancellationToken = default)
     {
         using var document = Open(await ReadAsync(pdf, cancellationToken), PdfDocumentOpenMode.Modify);
-        PdfFontRepository.Install(options);
+        PdfFontRepository.EnsureInstalled(options);
         return PdfFormMapper.HasForm(document) ? PdfFormMapper.Read(document.AcroForm!.Fields) : [];
     }
 
@@ -294,7 +294,7 @@ public sealed class PdfSharpPdfService(IOptionsMonitor<PdfOptions> options, IIma
         if (!PdfFormMapper.HasForm(document))
             throw new PdfRejectedException("pdf_form_missing", "The PDF has no fillable form.");
 
-        PdfFontRepository.Install(options);
+        PdfFontRepository.EnsureInstalled(options);
         PdfFormMapper.Fill(document.AcroForm!, spec);
         return Save(document);
     }
@@ -382,7 +382,7 @@ public sealed class PdfSharpPdfService(IOptionsMonitor<PdfOptions> options, IIma
 
     private XFont Font(string? family, double size, bool bold)
     {
-        PdfFontRepository.Install(options);
+        PdfFontRepository.EnsureInstalled(options);
         return new XFont(
             family ?? options.CurrentValue.DefaultFontFamily ?? FallbackFamily,
             size,

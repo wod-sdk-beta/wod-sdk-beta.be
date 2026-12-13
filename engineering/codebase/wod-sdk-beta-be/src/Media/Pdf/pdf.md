@@ -30,6 +30,17 @@ var text     = await pdf.ExtractTextAsync(file, cancellationToken: ct);
 - Page lists: `PdfPageRange.Parse("1-3, 5, 8-")`; a descending run such as `5-3` reads backwards.
 - Fonts: `Media:Pdf:Fonts:{family}` files, else platform families through SkiaSharp; `.ttc` faces are extracted.
   Installed as PDFsharp's fallback resolver, so an application's own resolver still wins. Bold is never simulated.
+  A font file mounted after a first miss is found on the next lookup, and a change to `Media:Pdf` clears the face cache;
+  a lookup that finds nothing, or only a platform stand-in for a configured file that is not there yet, is never remembered.
+- One resolver per process: PDFsharp has a single global font resolver (`GlobalFontSettings`), and it caches every typeface it
+  resolved. `AddPdfProcessing` registers a `PdfFontRepository` singleton that the first built `IPdfService` installs; the first
+  repository in the process wins, so a second host or test container in the same process shares it and its own `Media:Pdf:Fonts`
+  are not consulted by PDF stamps. A service built without DI installs one lazily the same way. PDFsharp keeps the typeface it
+  resolved for a family and style, so a family already drawn in this process keeps that face until restart; the refresh covers the
+  repository (first use of a family, a font mounted late, an option change before first use). `GlobalFontSettings.ResetFontManagement()`
+  is public in PDFsharp 6.2.4, but the SDK never calls it: resetting global font state during a concurrent render is unsafe, and
+  PDFsharp's own typeface cache persists until restart. If other code calls it, the SDK does not reinstall its resolver (the static
+  install flag stays set), so do not call it in a host that uses the SDK's PDF service.
 - Limits: `MaxInputBytes`, `MaxPages`. Refusals are `PdfRejectedException` with a `Reason` (`pdf_unreadable`,
   `pdf_password_required`, `pdf_password_invalid`, `pdf_page_range_invalid`, `pdf_empty`, `pdf_too_large`,
   `pdf_image_too_large`, `pdf_split_invalid`, `pdf_watermark_invalid`) → 400. A bad argument a user can send (a part

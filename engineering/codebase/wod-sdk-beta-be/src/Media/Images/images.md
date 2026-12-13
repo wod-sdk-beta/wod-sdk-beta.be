@@ -28,7 +28,7 @@ var summary = await images.AnalyzeAsync(upload, ct);               // BlurHash, 
 
 - Compression: `Quality` for JPEG/WebP; `MaxBytes` lowers quality to `MinQuality`, then shrinks, for every format.
 - Texts wrap at `MaxWidth`, sit at an anchor or `Tile` across the image; sizes are shares of the width by default.
-- Fonts: `FontFamily` → `Media:Images:Fonts:{family}` file → platform family → a family that has the glyphs.
+- Fonts: `FontFamily` → `Media:Images:Fonts:{family}` file → platform family → a family that has the glyphs. A configured file that is missing or cannot be opened is never remembered: a font mounted after the first lookup is used on the next one.
 - Duplicates: `hash.Distance(other)` counts differing bits; up to about 10 is the same picture.
 - Metadata: read before editing (edits drop EXIF); `HasLocation` flags photos that would leak where they were taken.
   HEIC/AVIF containers are not read.

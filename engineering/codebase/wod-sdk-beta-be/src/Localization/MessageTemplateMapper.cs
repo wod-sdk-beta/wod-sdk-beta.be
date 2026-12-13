@@ -9,6 +9,13 @@ namespace WoD.Sdk.Beta.Be.Localization;
 /// <c>{Name, plural, =0 {…} one {…} few {…} many {…} other {…}}</c> with CLDR cardinal rules and <c>#</c> for the number.
 /// Also maps text to its pseudo-localized form.
 /// </summary>
+/// <remarks>
+/// Plural rules come from a checked-in table of CLDR 49 cardinal rules covering every language CLDR defines one for; a
+/// language outside the table keeps one/other (<c>i = 1 and v = 0</c> is one). A category the template does not write falls
+/// back to <c>other</c>, as in ICU. A <c>=N</c> branch matches by value, so <c>1.0</c> matches <c>=1</c>. In a branch the
+/// number replaces <c>#</c> in the text around the placeholders only: nested placeholders format first, so a format such as
+/// <c>{Total:#,##0.00}</c> and a value containing <c>#</c> stay as they are, and a nested plural's <c>#</c> is its own number.
+/// </remarks>
 public static class MessageTemplateMapper
 {
     private const string PluralKeyword = "plural";
@@ -23,62 +30,17 @@ public static class MessageTemplateMapper
         ArgumentNullException.ThrowIfNull(template);
         ArgumentNullException.ThrowIfNull(culture);
 
-        var builder = new StringBuilder(template.Length);
-        var index = 0;
-        while (index < template.Length)
-        {
-            var open = template.IndexOf('{', index);
-            if (open < 0)
-            {
-                builder.Append(template, index, template.Length - index);
-                break;
-            }
-
-            var close = MatchingBrace(template, open);
-            if (close < 0)
-            {
-                builder.Append(template, index, template.Length - index);
-                break;
-            }
-
-            builder.Append(template, index, open - index);
-            if (!TryPlaceholder(template.Substring(open + 1, close - open - 1), arguments, culture, out var text))
-            {
-                message = null;
-                return false;
-            }
-
-            builder.Append(text);
-            index = close + 1;
-        }
-
-        message = builder.ToString();
-        return true;
+        return TryFormat(template, arguments, culture, null, out message);
     }
 
     /// <summary>The CLDR cardinal plural category of <paramref name="number"/> in <paramref name="culture"/>'s language.</summary>
-    /// <param name="number">The number.</param>
-    /// <param name="culture">The culture whose language decides the rule.</param>
+    /// <param name="number">The number; its sign is ignored and its visible fraction digits count (<c>1.0</c> and <c>1</c> can differ).</param>
+    /// <param name="culture">The culture whose language decides the rule; a language CLDR has no rule for keeps one/other.</param>
     /// <returns><c>zero</c>, <c>one</c>, <c>two</c>, <c>few</c>, <c>many</c> or <c>other</c>.</returns>
     public static string PluralCategory(decimal number, CultureInfo culture)
     {
         ArgumentNullException.ThrowIfNull(culture);
-        var integer = decimal.Truncate(number) == number;
-        var n = integer ? (long)decimal.Truncate(Math.Abs(number)) : -1;
-
-        return culture.TwoLetterISOLanguageName switch
-        {
-            "ru" or "uk" or "be" when integer => (n % 10, n % 100) switch
-            {
-                (1, not 11) => "one",
-                (>= 2 and <= 4, < 12 or > 14) => "few",
-                _ => "many",
-            },
-            "ru" or "uk" or "be" => "other",
-            "zh" or "ja" or "ko" or "vi" or "th" or "id" or "ms" => "other",
-            "fr" when integer && n <= 1 => "one",
-            _ => integer && n == 1 ? "one" : "other",
-        };
+        return PluralRules.Category(number, culture);
     }
 
     /// <summary>Accents every Latin letter and brackets the text, so untranslated or truncated strings stand out in a UI.</summary>
@@ -96,6 +58,59 @@ public static class MessageTemplateMapper
         }
 
         return builder.Append(" !!]").ToString();
+    }
+
+    /// <summary>Fills a template; <paramref name="pound"/> is the text a <c>#</c> outside any placeholder becomes (null: it stays).</summary>
+    private static bool TryFormat(string template, IReadOnlyDictionary<string, object?>? arguments, CultureInfo culture, string? pound, [NotNullWhen(true)] out string? message)
+    {
+        var builder = new StringBuilder(template.Length);
+        var index = 0;
+        while (index < template.Length)
+        {
+            var open = template.IndexOf('{', index);
+            if (open < 0)
+            {
+                AppendLiteral(builder, template.AsSpan(index), pound);
+                break;
+            }
+
+            var close = MatchingBrace(template, open);
+            if (close < 0)
+            {
+                AppendLiteral(builder, template.AsSpan(index), pound);
+                break;
+            }
+
+            AppendLiteral(builder, template.AsSpan(index, open - index), pound);
+            if (!TryPlaceholder(template.Substring(open + 1, close - open - 1), arguments, culture, out var text))
+            {
+                message = null;
+                return false;
+            }
+
+            builder.Append(text);
+            index = close + 1;
+        }
+
+        message = builder.ToString();
+        return true;
+    }
+
+    private static void AppendLiteral(StringBuilder builder, ReadOnlySpan<char> text, string? pound)
+    {
+        if (pound is null)
+        {
+            builder.Append(text);
+            return;
+        }
+
+        foreach (var character in text)
+        {
+            if (character == '#')
+                builder.Append(pound);
+            else
+                builder.Append(character);
+        }
     }
 
     private static bool TryPlaceholder(string token, IReadOnlyDictionary<string, object?>? arguments, CultureInfo culture, [NotNullWhen(true)] out string? text)
@@ -141,13 +156,26 @@ public static class MessageTemplateMapper
             index = close + 1;
         }
 
-        var exact = "=" + number.ToString(CultureInfo.InvariantCulture);
-        if (!choices.TryGetValue(exact, out var branch)
-            && !choices.TryGetValue(PluralCategory(number, culture), out branch)
+        var branch = ExactBranch(choices, number);
+        if (branch is null
+            && !choices.TryGetValue(PluralRules.Category(number, culture), out branch)
             && !choices.TryGetValue("other", out branch))
             return false;
 
-        return TryFormat(branch.Replace("#", number.ToString(culture), StringComparison.Ordinal), arguments, culture, out text);
+        return TryFormat(branch, arguments, culture, number.ToString(culture), out text);
+    }
+
+    private static string? ExactBranch(Dictionary<string, string> choices, decimal number)
+    {
+        foreach (var (key, branch) in choices)
+        {
+            if (key.Length > 1 && key[0] == '='
+                && decimal.TryParse(key.AsSpan(1), NumberStyles.Number, CultureInfo.InvariantCulture, out var exact)
+                && exact == number)
+                return branch;
+        }
+
+        return null;
     }
 
     private static bool TryNumber(object? value, out decimal number)
