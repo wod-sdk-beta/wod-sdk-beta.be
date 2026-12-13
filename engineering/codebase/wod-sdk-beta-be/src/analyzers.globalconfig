@@ -1,0 +1,65 @@
+# Severities for the threading and disposal analyzers (Microsoft.VisualStudio.Threading.Analyzers, IDisposableAnalyzers).
+# Referenced from Directory.Build.props for every shipping project. Hit counts: the one build with every rule at warning (B5 P11).
+# A rule with at most 10 hits was fixed and stays a warning, which TreatWarningsAsErrors makes blocking.
+# A rule with more hits, or a rule that is noise here, is none; its count is in engineering/planning/backlog.md.
+is_global = true
+
+# Blocking: fixed or already clean
+dotnet_diagnostic.VSTHRD002.severity = warning
+dotnet_diagnostic.VSTHRD003.severity = warning
+dotnet_diagnostic.VSTHRD100.severity = warning
+dotnet_diagnostic.VSTHRD101.severity = warning
+dotnet_diagnostic.VSTHRD105.severity = warning
+dotnet_diagnostic.VSTHRD110.severity = warning
+dotnet_diagnostic.VSTHRD114.severity = warning
+dotnet_diagnostic.IDISP006.severity = warning
+dotnet_diagnostic.IDISP016.severity = warning
+dotnet_diagnostic.IDISP017.severity = warning
+dotnet_diagnostic.IDISP023.severity = warning
+
+# Off: too many hits to fix in one pass (backlog row each)
+# VSTHRD103: 15 hits
+dotnet_diagnostic.VSTHRD103.severity = none
+# IDISP001: 25 hits
+dotnet_diagnostic.IDISP001.severity = none
+# IDISP004: 70 hits
+dotnet_diagnostic.IDISP004.severity = none
+# IDISP007: 22 hits
+dotnet_diagnostic.IDISP007.severity = none
+
+# Off: JoinableTaskFactory rules (001, 004, 010-012) do not apply; 111 and 200 and IDISP002, 003, 008, 025 are noise against DI-owned lifetimes; the rest stay out of scope
+dotnet_diagnostic.VSTHRD001.severity = none
+dotnet_diagnostic.VSTHRD004.severity = none
+dotnet_diagnostic.VSTHRD010.severity = none
+dotnet_diagnostic.VSTHRD011.severity = none
+dotnet_diagnostic.VSTHRD012.severity = none
+dotnet_diagnostic.VSTHRD102.severity = none
+dotnet_diagnostic.VSTHRD104.severity = none
+dotnet_diagnostic.VSTHRD106.severity = none
+dotnet_diagnostic.VSTHRD107.severity = none
+dotnet_diagnostic.VSTHRD108.severity = none
+dotnet_diagnostic.VSTHRD109.severity = none
+dotnet_diagnostic.VSTHRD111.severity = none
+dotnet_diagnostic.VSTHRD112.severity = none
+dotnet_diagnostic.VSTHRD113.severity = none
+dotnet_diagnostic.VSTHRD115.severity = none
+dotnet_diagnostic.VSTHRD200.severity = none
+dotnet_diagnostic.IDISP002.severity = none
+dotnet_diagnostic.IDISP003.severity = none
+dotnet_diagnostic.IDISP005.severity = none
+dotnet_diagnostic.IDISP008.severity = none
+dotnet_diagnostic.IDISP009.severity = none
+dotnet_diagnostic.IDISP010.severity = none
+dotnet_diagnostic.IDISP011.severity = none
+dotnet_diagnostic.IDISP012.severity = none
+dotnet_diagnostic.IDISP013.severity = none
+dotnet_diagnostic.IDISP014.severity = none
+dotnet_diagnostic.IDISP015.severity = none
+dotnet_diagnostic.IDISP018.severity = none
+dotnet_diagnostic.IDISP019.severity = none
+dotnet_diagnostic.IDISP020.severity = none
+dotnet_diagnostic.IDISP021.severity = none
+dotnet_diagnostic.IDISP022.severity = none
+dotnet_diagnostic.IDISP024.severity = none
+dotnet_diagnostic.IDISP025.severity = none
+dotnet_diagnostic.IDISP026.severity = none

@@ -35,10 +35,6 @@ dotnet_diagnostic.CS8618.severity = error
 # Public API documentation enforcement
 dotnet_diagnostic.CS1591.severity = warning
 
-# Meziantou — pragmatic warnings
-dotnet_diagnostic.MA0048.severity = none      # File name must match type name (Module/Options pairs)
-dotnet_diagnostic.MA0051.severity = suggestion # Method too long
-
 # Suppress "Use a primary constructor" for old-style classes — allow either
 dotnet_diagnostic.IDE0290.severity = silent
 
@@ -65,9 +61,6 @@ dotnet_diagnostic.CA1000.severity = none
 
 # CA1716 — param/member name clashes a VB reserved keyword ('error'). C#-only SDK; keep the readable name.
 dotnet_diagnostic.CA1716.severity = none
-
-# Async naming
-dotnet_diagnostic.VSTHRD200.severity = warning
 
 [*.{props,targets,csproj}]
 indent_size = 2

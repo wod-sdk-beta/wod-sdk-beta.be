@@ -28,6 +28,15 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
 
+  <!-- Threading and disposal analyzers on every shipping project (not the test suites, not the BCL-only kernel).
+       PrivateAssets="all": they never reach a consumer's package graph. Severities live in analyzers.globalconfig. -->
+
+  <ItemGroup Condition="!$(MSBuildProjectName.EndsWith('.Tests')) And '$(MSBuildProjectName)' != 'WoD.Sdk.Beta.Be.Abstractions'">
+    <PackageReference Include="Microsoft.VisualStudio.Threading.Analyzers" PrivateAssets="all" />
+    <PackageReference Include="IDisposableAnalyzers" PrivateAssets="all" />
+    <GlobalAnalyzerConfigFiles Include="$(MSBuildThisFileDirectory)analyzers.globalconfig" />
+  </ItemGroup>
+
   <!-- Packaging defaults — every csproj produces a NuGet unless the project explicitly opts out -->
 
   <PropertyGroup>

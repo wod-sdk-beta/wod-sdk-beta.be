@@ -47,6 +47,7 @@ public sealed class WidgetTests(AppTestDb db) : RelationalTestBase<AppTestDb, Ap
 | `ApplyConventions(builder)` | override to add naming conventions / always-on interceptors — applied to **every** path, DI included |
 | `OpenConnectionAsync()` | a second, real `DbConnection` — the Dapper tier and cross-connection visibility assertions |
 | `ResetAsync()` | truncate between tests (`RelationalTestBase` calls it for you) |
+| `await using` / `DisposeAsync()` | tear down a fixture you construct yourself (it implements `IAsyncDisposable` as well as xUnit's `IAsyncLifetime`; a second call is a no-op, and a caller-supplied `PostgresFixture` is left alone) |
 | ctor taking `PostgresFixture` | share one container across a whole collection instead of one per class |
 
 ### Testing the registration, not bypassing it

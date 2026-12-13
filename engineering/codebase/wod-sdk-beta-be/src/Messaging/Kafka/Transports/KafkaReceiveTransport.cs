@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Text;
 using Confluent.Kafka;
@@ -80,6 +81,7 @@ internal sealed partial class KafkaReceiveTransport(
     }
 
     // librdkafka's consumer is not thread-safe, so Consume and StoreOffset stay on this one thread.
+    [SuppressMessage("Usage", "VSTHRD002:Avoid problematic synchronous waits", Justification = "The loop owns a dedicated pool thread with no synchronization context; the handler is awaited synchronously so the offset is stored on the consume thread. B6 P3 (Kafka stop) removes this suppression.")]
     private void ConsumeLoop(Func<ReceiveContext, CancellationToken, ValueTask> onMessage, CancellationToken cancellationToken)
     {
         while (!cancellationToken.IsCancellationRequested)
@@ -137,6 +139,7 @@ internal sealed partial class KafkaReceiveTransport(
     }
 
     /// <summary>Re-produce an unparseable record to the dead-letter topic; false when the produce failed.</summary>
+    [SuppressMessage("Usage", "VSTHRD002:Avoid problematic synchronous waits", Justification = "Runs on the consume thread, which has no synchronization context and must not hand the offset decision to another thread. B6 P3 (Kafka stop) removes this suppression.")]
     private bool TryDeadLetterUnparseable(ConsumeResult<string, byte[]> result, CancellationToken cancellationToken)
     {
         try

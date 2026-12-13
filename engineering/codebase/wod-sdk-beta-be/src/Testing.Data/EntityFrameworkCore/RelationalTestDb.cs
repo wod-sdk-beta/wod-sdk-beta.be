@@ -1,5 +1,4 @@
 using System.Data.Common;
-using System.Diagnostics.CodeAnalysis;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -13,8 +12,7 @@ namespace WoD.Sdk.Beta.Be.Testing.Data.EntityFrameworkCore;
 /// <summary>An EF test database using one fixture-owned provider: Postgres with Respawn or in-memory SQLite.</summary>
 /// <remarks>Subclass per app to supply the model conventions via <see cref="CreateContext"/>; expose the subclass as an xUnit <c>ICollectionFixture</c> and reset per test with <see cref="ResetAsync"/>. Override <see cref="Provider"/> to pin one suite to a specific provider.</remarks>
 /// <typeparam name="TContext">The application <see cref="DbContext"/> under test.</typeparam>
-[SuppressMessage("Microsoft.Design", "CA1001:TypesThatOwnDisposableFieldsShouldBeDisposable", Justification = "Teardown runs in IAsyncLifetime.DisposeAsync, which xUnit invokes.")]
-public abstract class RelationalTestDb<TContext> : IAsyncLifetime
+public abstract class RelationalTestDb<TContext> : IAsyncLifetime, IAsyncDisposable
     where TContext : DbContext
 {
     private readonly bool _ownsPostgres;
@@ -138,12 +136,25 @@ public abstract class RelationalTestDb<TContext> : IAsyncLifetime
     }
 
     /// <summary>Disposes the SQLite connection or the Postgres container. A container supplied through the <see cref="RelationalTestDb{TContext}(PostgresFixture)"/> overload belongs to the caller and is left alone.</summary>
-    public async Task DisposeAsync()
+    /// <remarks>The xUnit teardown hook; safe to call more than once, and equivalent to <c>await using</c> on the fixture.</remarks>
+    public Task DisposeAsync() => DisposeOwnedAsync().AsTask();
+
+    /// <inheritdoc cref="DisposeAsync()" />
+    async ValueTask IAsyncDisposable.DisposeAsync()
     {
-        if (_sqlite is not null)
-            await _sqlite.DisposeAsync().ConfigureAwait(false);
-        if (_postgres is not null && _ownsPostgres)
-            await _postgres.DisposeAsync().ConfigureAwait(false);
+        await DisposeOwnedAsync().ConfigureAwait(false);
+        GC.SuppressFinalize(this);
+    }
+
+    private async ValueTask DisposeOwnedAsync()
+    {
+        var sqlite = Interlocked.Exchange(ref _sqlite, null);
+        if (sqlite is not null)
+            await sqlite.DisposeAsync().ConfigureAwait(false);
+
+        var postgres = _ownsPostgres ? Interlocked.Exchange(ref _postgres, null) : null;
+        if (postgres is not null)
+            await postgres.DisposeAsync().ConfigureAwait(false);
     }
 
     private async Task CreateSchemaAsync(CancellationToken cancellationToken = default)

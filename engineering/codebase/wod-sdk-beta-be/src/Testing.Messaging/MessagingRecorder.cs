@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using WoD.Sdk.Beta.Be.Messaging;
@@ -50,6 +51,7 @@ public sealed class MessagingRecorder : IPublishObservingInterceptor, IReceiveOb
     /// A task that completes on the bus's next observable move. Capture it before reading state, so an event
     /// racing the read completes the task instead of being missed.
     /// </summary>
+    [SuppressMessage("Usage", "VSTHRD003:Avoid awaiting foreign Tasks", Justification = "The task belongs to this recorder's own TaskCompletionSource, which MarkActivity completes; it is not work started elsewhere.")]
     public Task NextActivityAsync()
     {
         lock (_sync)
