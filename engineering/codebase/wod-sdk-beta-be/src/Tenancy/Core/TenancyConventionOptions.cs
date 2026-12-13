@@ -31,6 +31,12 @@ public sealed record TenancyConventionOptions
     /// <summary>Gets or sets the number of trailing host labels that form the base domain (e.g. <c>example.com</c> = 2, so <c>acme.example.com</c> → <c>acme</c>). Default 2.</summary>
     public int SubdomainBaseLabels { get; set; } = 2;
 
+    /// <summary>
+    /// Gets or sets whether a write to an <c>IHasTenant&lt;string&gt;</c> entity with no tenant in scope throws. Default
+    /// <see langword="false"/> (tenant-less writes are explicit system operations); turn it on when every write must be tenant-owned.
+    /// </summary>
+    public bool RequireTenant { get; set; }
+
     /// <summary>Gets the tenants indexed by the default in-memory <see cref="ITenantRepository"/>. Leave empty to supply a custom store.</summary>
     public IList<TenantInfo> KnownTenants { get; } = [];
 }

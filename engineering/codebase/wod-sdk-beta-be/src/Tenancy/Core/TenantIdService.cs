@@ -5,8 +5,9 @@ namespace WoD.Sdk.Beta.Be.Tenancy.Core;
 
 /// <summary>
 /// Provides tenant-id resolution through the providers enabled in
-/// <see cref="TenancyConventionOptions"/> in the order claim → route → header → subdomain and returns
-/// the first non-empty tenant id.
+/// <see cref="TenancyConventionOptions"/> in the order claim → route → header → subdomain. The first non-empty
+/// id wins; when the winner is the authenticated claim, any other enabled source carrying a different id
+/// (compared ordinally) marks the resolution as a conflict.
 /// </summary>
 public sealed class TenantIdService : ITenantIdService
 {
@@ -21,17 +22,27 @@ public sealed class TenantIdService : ITenantIdService
     }
 
     /// <inheritdoc />
-    public ValueTask<string?> ResolveAsync(HttpContext httpContext)
+    public ValueTask<TenantResolution> ResolveAsync(HttpContext httpContext)
     {
         ArgumentNullException.ThrowIfNull(httpContext);
 
-        string? tenantId = null;
-        if (_options.UseClaim) tenantId ??= FromClaim(httpContext);
-        if (_options.UseRoute) tenantId ??= FromRoute(httpContext);
-        if (_options.UseHeader) tenantId ??= FromHeader(httpContext);
-        if (_options.UseSubdomain) tenantId ??= FromSubdomain(httpContext);
+        var found = new List<(TenantSource Source, string Id)>(4);
+        if (_options.UseClaim) Collect(found, TenantSource.Claim, FromClaim(httpContext));
+        if (_options.UseRoute) Collect(found, TenantSource.Route, FromRoute(httpContext));
+        if (_options.UseHeader) Collect(found, TenantSource.Header, FromHeader(httpContext));
+        if (_options.UseSubdomain) Collect(found, TenantSource.Subdomain, FromSubdomain(httpContext));
 
-        return ValueTask.FromResult(string.IsNullOrWhiteSpace(tenantId) ? null : tenantId);
+        if (found.Count == 0) return ValueTask.FromResult(TenantResolution.None);
+
+        var winner = found[0];
+        var conflict = winner.Source == TenantSource.Claim
+            && found.Skip(1).Any(other => !string.Equals(other.Id, winner.Id, StringComparison.Ordinal));
+        return ValueTask.FromResult(new TenantResolution(winner.Id, winner.Source, conflict));
+    }
+
+    private static void Collect(List<(TenantSource Source, string Id)> found, TenantSource source, string? id)
+    {
+        if (!string.IsNullOrWhiteSpace(id)) found.Add((source, id));
     }
 
     private string? FromHeader(HttpContext httpContext)

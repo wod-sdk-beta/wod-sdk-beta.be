@@ -5,16 +5,15 @@ using WoD.Sdk.Beta.Be.Tenancy.Core;
 
 namespace WoD.Sdk.Beta.Be.Web.Tests.Tenancy;
 
-/// <summary>Verifies authoritative resolution precedence and ambient lifetime.</summary>
+/// <summary>Verifies authoritative resolution precedence, tenant refusals and ambient lifetime.</summary>
 public sealed class TenantResolutionTests
 {
     [Fact]
-    public async Task Middleware_ShouldPreferClaim_AndClearAmbientStateAfterFailure()
+    public async Task Middleware_ShouldPublishTheClaimTenant_AndClearAmbientStateAfterFailure()
     {
         var options = new TenancyConventionOptions
         {
             UseClaim = true,
-            UseHeader = true,
         };
         var resolver = new TenantIdService(options);
         var ambient = new AmbientTenantContext();
@@ -28,7 +27,6 @@ public sealed class TenantResolutionTests
                 [new Claim(options.ClaimType, "claim-tenant")],
                 "test")),
         };
-        httpContext.Request.Headers[options.HeaderName] = "header-tenant";
         var middleware = new TenantResolutionMiddleware(_ =>
         {
             ambient.TenantId.Should().Be("claim-tenant");
@@ -51,4 +49,165 @@ public sealed class TenantResolutionTests
         options.UseRoute.Should().BeFalse();
         options.UseSubdomain.Should().BeFalse();
     }
+
+    [Fact]
+    public async Task Resolution_ShouldAnswer403_WhenTheHeaderTenantDisagreesWithTheClaim()
+    {
+        var outcome = await RunAsync(claim: "tenant-a", header: "tenant-b", known: ["tenant-a", "tenant-b"]);
+
+        outcome.Status.Should().Be(StatusCodes.Status403Forbidden);
+        outcome.Body.Should().Contain("tenant_mismatch");
+        outcome.ContentType.Should().StartWith("application/problem+json");
+        outcome.NextCalled.Should().BeFalse();
+        outcome.AmbientCleared.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Resolution_ShouldAnswer404_WhenTheTenantIsUnknown()
+    {
+        var outcome = await RunAsync(claim: "ghost", header: null, known: ["tenant-a"]);
+
+        outcome.Status.Should().Be(StatusCodes.Status404NotFound);
+        outcome.Body.Should().Contain("tenant_unknown");
+        outcome.ContentType.Should().StartWith("application/problem+json");
+        outcome.NextCalled.Should().BeFalse();
+        outcome.AmbientCleared.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Resolution_ShouldUseTheHeader_WhenNoClaimIsPresent()
+    {
+        var outcome = await RunAsync(claim: null, header: "tenant-b", known: ["tenant-a", "tenant-b"]);
+
+        outcome.Status.Should().Be(StatusCodes.Status200OK);
+        outcome.NextCalled.Should().BeTrue();
+        outcome.SeenTenant.Should().Be("tenant-b");
+        outcome.AmbientCleared.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Resolution_ShouldAnswer403_WhenTheHeaderDiffersFromTheClaimOnlyByCase()
+    {
+        var outcome = await RunAsync(claim: "tenant-a", header: "TENANT-A", known: ["tenant-a"]);
+
+        outcome.Status.Should().Be(StatusCodes.Status403Forbidden);
+        outcome.Body.Should().Contain("tenant_mismatch");
+        outcome.NextCalled.Should().BeFalse();
+        outcome.AmbientCleared.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Resolution_ShouldAnswer403_WhenTheRouteTenantDisagreesWithTheClaim()
+    {
+        var outcome = await RunAsync(claim: "tenant-a", route: "tenant-b", known: ["tenant-a", "tenant-b"]);
+
+        outcome.Status.Should().Be(StatusCodes.Status403Forbidden);
+        outcome.Body.Should().Contain("tenant_mismatch");
+        outcome.NextCalled.Should().BeFalse();
+        outcome.AmbientCleared.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Resolution_ShouldAnswer403_WhenTheSubdomainTenantDisagreesWithTheClaim()
+    {
+        var outcome = await RunAsync(claim: "tenant-a", subdomain: "tenant-b", known: ["tenant-a", "tenant-b"]);
+
+        outcome.Status.Should().Be(StatusCodes.Status403Forbidden);
+        outcome.Body.Should().Contain("tenant_mismatch");
+        outcome.NextCalled.Should().BeFalse();
+        outcome.AmbientCleared.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(TenantSource.Claim)]
+    [InlineData(TenantSource.Header)]
+    [InlineData(TenantSource.Route)]
+    [InlineData(TenantSource.Subdomain)]
+    public async Task Resolution_ShouldAnswer404_WhenTheTenantFromAnySourceIsUnknown(TenantSource source)
+    {
+        var outcome = await RunAsync(
+            claim: source == TenantSource.Claim ? "ghost" : null,
+            header: source == TenantSource.Header ? "ghost" : null,
+            route: source == TenantSource.Route ? "ghost" : null,
+            subdomain: source == TenantSource.Subdomain ? "ghost" : null,
+            known: ["tenant-a"]);
+
+        outcome.Status.Should().Be(StatusCodes.Status404NotFound);
+        outcome.Body.Should().Contain("tenant_unknown");
+        outcome.NextCalled.Should().BeFalse();
+        outcome.AmbientCleared.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Resolution_ShouldAnswer404_WhenKnownTenantsIsEmpty()
+    {
+        var outcome = await RunAsync(claim: "tenant-a", known: []);
+
+        outcome.Status.Should().Be(StatusCodes.Status404NotFound);
+        outcome.Body.Should().Contain("tenant_unknown");
+        outcome.NextCalled.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Resolution_ShouldAnswer404_WhenTheTenantDiffersFromAKnownTenantOnlyByCase()
+    {
+        var outcome = await RunAsync(claim: "TENANT-A", known: ["tenant-a"]);
+
+        outcome.Status.Should().Be(StatusCodes.Status404NotFound);
+        outcome.Body.Should().Contain("tenant_unknown");
+        outcome.NextCalled.Should().BeFalse();
+        outcome.AmbientCleared.Should().BeTrue();
+    }
+
+    private static async Task<Outcome> RunAsync(
+        string[] known, string? claim = null, string? header = null, string? route = null, string? subdomain = null)
+    {
+        var options = new TenancyConventionOptions { UseClaim = true, UseHeader = true, UseRoute = true, UseSubdomain = true };
+        var ambient = new AmbientTenantContext();
+        var store = new InMemoryTenantRepository(known.Select(id => new TenantInfo { Id = id }));
+        var body = new MemoryStream();
+        var httpContext = new DefaultHttpContext();
+        httpContext.Response.Body = body;
+        if (claim is not null)
+        {
+            httpContext.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(options.ClaimType, claim)], "test"));
+        }
+
+        if (header is not null)
+        {
+            httpContext.Request.Headers[options.HeaderName] = header;
+        }
+
+        if (route is not null)
+        {
+            httpContext.Request.RouteValues[options.RouteValueKey] = route;
+        }
+
+        if (subdomain is not null)
+        {
+            httpContext.Request.Host = new HostString($"{subdomain}.example.com");
+        }
+
+        var nextCalled = false;
+        string? seen = null;
+        var middleware = new TenantResolutionMiddleware(_ =>
+        {
+            nextCalled = true;
+            seen = ambient.TenantId;
+            return Task.CompletedTask;
+        });
+
+        await middleware.InvokeAsync(httpContext, new TenantIdService(options), ambient, store);
+
+        body.Position = 0;
+        return new Outcome(
+            httpContext.Response.StatusCode,
+            await new StreamReader(body).ReadToEndAsync(),
+            httpContext.Response.ContentType ?? string.Empty,
+            nextCalled,
+            seen,
+            !ambient.HasTenant);
+    }
+
+    private sealed record Outcome(int Status, string Body, string ContentType, bool NextCalled, string? SeenTenant, bool AmbientCleared);
 }

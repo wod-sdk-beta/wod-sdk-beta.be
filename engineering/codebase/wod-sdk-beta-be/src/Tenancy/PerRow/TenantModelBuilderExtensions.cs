@@ -13,6 +13,8 @@ public static class TenantModelBuilderExtensions
     /// reads to the current tenant (<c>e.TenantId == currentTenant</c>). When no tenant is in scope the filter is
     /// inert (all rows visible) — for system/admin work. Because the filter closes over the AsyncLocal-backed
     /// singleton <see cref="ITenantContext"/>, it is re-evaluated per query and is safe with DbContext pooling.
+    /// It also marks <c>TenantId</c> a concurrency token, so <see cref="TenantStampInterceptor"/> makes every
+    /// <c>UPDATE</c> and <c>DELETE</c> carry <c>WHERE tenant_id = @current</c> and a row of another tenant matches nothing.
     /// The named filter co-exists with the default soft-delete filter (EF Core 10 named filters).
     /// Call inside <c>OnModelCreating</c> after <c>base.OnModelCreating(modelBuilder)</c>.
     /// </summary>
@@ -44,6 +46,7 @@ public static class TenantModelBuilderExtensions
 
             var filter = Expression.Lambda(body, parameter);
             modelBuilder.Entity(entityType.ClrType).HasQueryFilter("Tenant", filter);
+            modelBuilder.Entity(entityType.ClrType).Property(nameof(IHasTenant<string>.TenantId)).IsConcurrencyToken();
         }
 
         return modelBuilder;

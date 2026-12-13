@@ -1,27 +1,35 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Diagnostics;
-using Microsoft.Extensions.DependencyInjection;
 using WoD.Sdk.Beta.Be.Data.Abstractions;
-using WoD.Sdk.Beta.Be.Data.EntityFrameworkCore.Interceptors;
 using WoD.Sdk.Beta.Be.Tenancy.Core;
 
 namespace WoD.Sdk.Beta.Be.Tenancy.PerRow;
 
 /// <summary>
 /// Stamps the current tenant id onto newly-inserted <see cref="IHasTenant{TTenantId}">IHasTenant&lt;string&gt;</see>
-/// entities and validates the stored tenant before updates or deletes. No-op when no tenant is in scope
-/// (explicit system operations). Mirrors the audit/soft-delete interceptor pattern.
+/// entities and scopes updates and deletes to the current tenant without reading the stored row: it sets the
+/// original value of <c>TenantId</c> (a concurrency token, see <c>ApplyTenantFilter</c>) to the current tenant, so the
+/// <c>UPDATE</c> or <c>DELETE</c> carries <c>WHERE tenant_id = @current</c> and a row of another tenant raises
+/// <see cref="DbUpdateConcurrencyException"/>. With no tenant in scope the writes are explicit system operations and
+/// pass untouched, unless <see cref="TenancyConventionOptions.RequireTenant"/> is on, which makes them throw.
+/// One synchronous core serves both save paths.
 /// </summary>
 public sealed class TenantStampInterceptor : SaveChangesInterceptor
 {
+    private const string TenantProperty = nameof(IHasTenant<string>.TenantId);
+
     private readonly ITenantContext _tenantContext;
+    private readonly bool _requireTenant;
 
     /// <summary>Creates the interceptor.</summary>
     /// <param name="tenantContext">The ambient tenant context supplying the current tenant id.</param>
-    public TenantStampInterceptor(ITenantContext tenantContext)
+    /// <param name="options">The tenancy options; <see langword="null"/> keeps <see cref="TenancyConventionOptions.RequireTenant"/> off.</param>
+    public TenantStampInterceptor(ITenantContext tenantContext, TenancyConventionOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(tenantContext);
         _tenantContext = tenantContext;
+        _requireTenant = options?.RequireTenant ?? false;
     }
 
     /// <inheritdoc />
@@ -32,10 +40,10 @@ public sealed class TenantStampInterceptor : SaveChangesInterceptor
     }
 
     /// <inheritdoc />
-    public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+    public override ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
     {
-        await EnforceAsync(eventData.Context, cancellationToken).ConfigureAwait(false);
-        return await base.SavingChangesAsync(eventData, result, cancellationToken).ConfigureAwait(false);
+        Enforce(eventData.Context);
+        return base.SavingChangesAsync(eventData, result, cancellationToken);
     }
 
     private void Enforce(DbContext? context)
@@ -43,72 +51,43 @@ public sealed class TenantStampInterceptor : SaveChangesInterceptor
         if (context is null) return;
 
         var tenantId = _tenantContext.TenantId;
-        if (tenantId is null) return;
-
         foreach (var entry in context.ChangeTracker.Entries())
         {
-            if (entry.Entity is not IHasTenant<string> tenanted)
+            if (entry.Entity is not IHasTenant<string> tenanted
+                || entry.State is not (EntityState.Added or EntityState.Modified or EntityState.Deleted))
                 continue;
 
-            if (entry.State == EntityState.Added)
+            if (tenantId is null)
             {
-                tenanted.TenantId = tenantId;
+                if (_requireTenant)
+                {
+                    throw new InvalidOperationException(
+                        $"Cannot write '{entry.Metadata.ClrType.Name}' without a tenant: TenancyConventionOptions.RequireTenant is on and no tenant is in scope.");
+                }
+
                 continue;
             }
 
-            if (entry.State is not (EntityState.Modified or EntityState.Deleted))
-                continue;
-
-            var stored = entry.GetDatabaseValues();
-            ValidateStoredTenant(entry.Metadata.ClrType, stored?[nameof(IHasTenant<string>.TenantId)] as string, tenantId);
-            if (entry.State == EntityState.Modified)
-                PreserveTenant(entry, tenanted, tenantId);
-        }
-    }
-
-    private async ValueTask EnforceAsync(DbContext? context, CancellationToken cancellationToken)
-    {
-        if (context is null) return;
-
-        var tenantId = _tenantContext.TenantId;
-        if (tenantId is null) return;
-
-        foreach (var entry in context.ChangeTracker.Entries())
-        {
-            if (entry.Entity is not IHasTenant<string> tenanted)
-                continue;
-
             if (entry.State == EntityState.Added)
-            {
                 tenanted.TenantId = tenantId;
-                continue;
-            }
-
-            if (entry.State is not (EntityState.Modified or EntityState.Deleted))
-                continue;
-
-            var stored = await entry.GetDatabaseValuesAsync(cancellationToken).ConfigureAwait(false);
-            ValidateStoredTenant(entry.Metadata.ClrType, stored?[nameof(IHasTenant<string>.TenantId)] as string, tenantId);
-            if (entry.State == EntityState.Modified)
-                PreserveTenant(entry, tenanted, tenantId);
+            else
+                ScopeToTenant(entry, tenantId);
         }
     }
 
-    private static void PreserveTenant(
-        Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry entry,
-        IHasTenant<string> entity,
-        string tenantId)
+    private static void ScopeToTenant(EntityEntry entry, string tenantId)
     {
-        entity.TenantId = tenantId;
-        entry.Property(nameof(IHasTenant<string>.TenantId)).IsModified = false;
-    }
-
-    private static void ValidateStoredTenant(Type entityType, string? storedTenantId, string currentTenantId)
-    {
-        if (storedTenantId is not null && !string.Equals(storedTenantId, currentTenantId, StringComparison.Ordinal))
+        var property = entry.Property(TenantProperty);
+        if (!property.Metadata.IsConcurrencyToken)
         {
             throw new InvalidOperationException(
-                $"Cannot write '{entityType.Name}' from tenant '{currentTenantId}' because the stored row belongs to another tenant.");
+                $"Cannot write '{entry.Metadata.ClrType.Name}' for tenant '{tenantId}': {TenantProperty} is not a concurrency token in the model. Call ApplyTenantFilter(...) in OnModelCreating.");
         }
+
+        property.OriginalValue = tenantId;
+
+        // A TenantId a caller changed on an update is never written: unmodifying the property makes EF restore its current
+        // value to the original (the scope tenant), so the tracked entity shows the scope tenant after the save as well.
+        if (entry.State == EntityState.Modified) property.IsModified = false;
     }
 }

@@ -1,6 +1,6 @@
 namespace WoD.Sdk.Beta.Be.Tenancy.Core;
 
-/// <summary>Accesses a fixed set of tenants in process memory.</summary>
+/// <summary>Accesses a fixed set of tenants in process memory; ids compare ordinally (case-sensitive), as everywhere in tenancy.</summary>
 public sealed class InMemoryTenantRepository : ITenantRepository
 {
     private readonly IReadOnlyDictionary<string, TenantInfo> _tenants;
@@ -10,7 +10,7 @@ public sealed class InMemoryTenantRepository : ITenantRepository
     public InMemoryTenantRepository(IEnumerable<TenantInfo> tenants)
     {
         ArgumentNullException.ThrowIfNull(tenants);
-        _tenants = tenants.ToDictionary(tenant => tenant.Id, StringComparer.OrdinalIgnoreCase);
+        _tenants = tenants.ToDictionary(tenant => tenant.Id, StringComparer.Ordinal);
     }
 
     /// <inheritdoc />

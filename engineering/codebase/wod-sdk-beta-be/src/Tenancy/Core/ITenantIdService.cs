@@ -7,8 +7,8 @@ namespace WoD.Sdk.Beta.Be.Tenancy.Core;
 /// <summary>Defines behavior that resolves the tenant id for an incoming request.</summary>
 public interface ITenantIdService
 {
-    /// <summary>Resolves the tenant id from the request, or <see langword="null"/> when none applies.</summary>
+    /// <summary>Resolves the tenant from the request: the winning id, its source and whether the sources disagree.</summary>
     /// <param name="httpContext">The current request.</param>
-    /// <returns>The resolved tenant id, or <see langword="null"/>.</returns>
-    ValueTask<string?> ResolveAsync(HttpContext httpContext);
+    /// <returns>The resolution; <see cref="TenantResolution.None"/> when no enabled source names a tenant.</returns>
+    ValueTask<TenantResolution> ResolveAsync(HttpContext httpContext);
 }
