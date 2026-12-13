@@ -18,8 +18,13 @@ public sealed class KafkaAdapterOwnedHeaderTests : IAsyncLifetime
 {
     private static readonly AdapterOwnedHeaderContract Contract = new();
     private readonly KafkaContainer _container = new KafkaBuilder().WithImage("confluentinc/cp-kafka:7.5.0").Build();
+    private readonly string _suffix = Guid.NewGuid().ToString("N");
 
-    public Task InitializeAsync() => _container.StartAsync();
+    public async Task InitializeAsync()
+    {
+        await _container.StartAsync();
+        await KafkaBrokerReadiness.EnsureTopicsAsync(_container.GetBootstrapAddress(), ["t-" + _suffix, "dlq-" + _suffix], KafkaBrokerReadiness.TestTimeout, CancellationToken.None);
+    }
 
     public Task DisposeAsync() => _container.DisposeAsync().AsTask();
 
@@ -27,8 +32,7 @@ public sealed class KafkaAdapterOwnedHeaderTests : IAsyncLifetime
     public async Task Feature_headers_survive_the_broker_while_adapter_owned_ones_cannot_be_forged()
     {
         const string tag = "kafka-header-round-trip";
-        var suffix = Guid.NewGuid().ToString("N");
-        using var host = await StartHostAsync(suffix);
+        using var host = await StartHostAsync(_suffix);
         var harness = MessagingTestHarness.Attach(host.Services);
 
         var consumed = await Contract.PublishUntilConsumedAsync(harness, tag);

@@ -20,10 +20,12 @@ public sealed class KafkaScheduledDeliveryTests(PostgresOutboxFixture fixture) :
 
     private readonly KafkaContainer _kafka = new KafkaBuilder().WithImage("confluentinc/cp-kafka:7.5.0").Build();
     private readonly List<IHost> _hosts = [];
+    private readonly string _topic = "t-" + Guid.NewGuid().ToString("N");
 
     public async Task InitializeAsync()
     {
         await Task.WhenAll(_kafka.StartAsync(), fixture.ResetAsync());
+        await KafkaBrokerReadiness.EnsureTopicsAsync(_kafka.GetBootstrapAddress(), [_topic, "dlq-" + _topic], KafkaBrokerReadiness.TestTimeout, CancellationToken.None);
     }
 
     public async Task DisposeAsync()
@@ -51,7 +53,7 @@ public sealed class KafkaScheduledDeliveryTests(PostgresOutboxFixture fixture) :
     [Fact]
     public async Task A_retry_on_one_shared_topic_is_skipped_by_the_other_group()
     {
-        var topic = "t-" + Guid.NewGuid().ToString("N");
+        var topic = _topic;
         var ignored = 0L;
         using var listener = ListenForIgnored(topic, count => Interlocked.Add(ref ignored, count));
         var a = new BrokerProbe(failures: 1);

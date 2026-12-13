@@ -14,16 +14,20 @@ namespace WoD.Sdk.Beta.Be.Messaging.Tests;
 public sealed class KafkaEventBusTests : IAsyncLifetime
 {
     private readonly KafkaContainer _container = new KafkaBuilder().WithImage("confluentinc/cp-kafka:7.5.0").Build();
+    private readonly string _suffix = Guid.NewGuid().ToString("N");
 
-    public Task InitializeAsync() => _container.StartAsync();
+    public async Task InitializeAsync()
+    {
+        await _container.StartAsync();
+        await KafkaBrokerReadiness.EnsureTopicsAsync(_container.GetBootstrapAddress(), ["t-" + _suffix, "dlq-" + _suffix], KafkaBrokerReadiness.TestTimeout, CancellationToken.None);
+    }
 
     public Task DisposeAsync() => _container.DisposeAsync().AsTask();
 
     [Fact]
     public async Task Publishes_and_consumes_over_kafka()
     {
-        var suffix = Guid.NewGuid().ToString("N");
-        using var host = await StartHostAsync(o => { o.Topic = "t-" + suffix; o.GroupId = "g-" + suffix; });
+        using var host = await StartHostAsync(o => { o.Topic = "t-" + _suffix; o.GroupId = "g-" + _suffix; });
         var collector = host.Services.GetRequiredService<EventCollector>();
         var bus = host.Services.GetRequiredService<IEventBus>();
 
@@ -41,10 +45,9 @@ public sealed class KafkaEventBusTests : IAsyncLifetime
     [Fact(Skip = "Native librdkafka crash with multiple in-process consumers on macOS; verify in Linux CI.")]
     public async Task Dead_letters_failing_message_to_dlq_topic()
     {
-        var suffix = Guid.NewGuid().ToString("N");
-        var dlqTopic = "dlq-" + suffix;
+        var dlqTopic = "dlq-" + _suffix;
         using var host = await StartHostAsync(
-            o => { o.Topic = "t-" + suffix; o.GroupId = "g-" + suffix; o.DeadLetterTopic = dlqTopic; },
+            o => { o.Topic = "t-" + _suffix; o.GroupId = "g-" + _suffix; o.DeadLetterTopic = dlqTopic; },
             retry: r => r.Retry = new RetryConfig { MaxAttempts = 2, Backoff = BackoffKind.None });
         var bus = host.Services.GetRequiredService<IEventBus>();
 

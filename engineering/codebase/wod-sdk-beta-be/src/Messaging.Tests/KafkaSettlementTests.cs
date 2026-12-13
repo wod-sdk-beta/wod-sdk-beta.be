@@ -21,28 +21,34 @@ public sealed class KafkaSettlementTests : IAsyncLifetime
     private const string UnproduceableTopic = "dead letter!";
 
     private readonly KafkaContainer _container = new KafkaBuilder().WithImage("confluentinc/cp-kafka:7.5.0").Build();
+    private readonly string _suffix = Guid.NewGuid().ToString("N");
 
-    public Task InitializeAsync() => _container.StartAsync();
+    private string Topic => "t-" + _suffix;
+
+    public async Task InitializeAsync()
+    {
+        await _container.StartAsync();
+        // UnproduceableTopic stays uncreated by design: its produce must fail.
+        await KafkaBrokerReadiness.EnsureTopicsAsync(_container.GetBootstrapAddress(), [Topic], KafkaBrokerReadiness.TestTimeout, CancellationToken.None);
+    }
 
     public Task DisposeAsync() => _container.DisposeAsync().AsTask();
 
     [Fact]
     public async Task A_record_whose_dead_letter_produce_failed_is_consumed_again_under_the_same_id()
     {
-        var suffix = Guid.NewGuid().ToString("N");
-        var topic = "t-" + suffix;
-        using var host = await StartHostAsync(topic, suffix);
+        using var host = await StartHostAsync(Topic, _suffix);
         var probe = host.Services.GetRequiredService<RedeliveryProbe>();
         var body = host.Services.GetRequiredService<IMessageSerializer>().Serialize(new RedeliveryProbeEvent { Value = "v" }, typeof(RedeliveryProbeEvent));
 
         // A producer that stamps no message id: a fresh random id per delivery would defeat the inbox.
-        await ProduceAsync(topic, typeof(RedeliveryProbeEvent).FullName!, body);
+        await ProduceAsync(Topic, typeof(RedeliveryProbeEvent).FullName!, body);
 
         try
         {
             await WaitUntilAsync(() => probe.Ids.Count >= 2, TimeSpan.FromSeconds(90));
             probe.Ids.Count.Should().BeGreaterThanOrEqualTo(2); // the consumer position moved back instead of skipping the record
-            probe.Ids.Distinct().Should().ContainSingle().Which.Should().StartWith("kafka:" + topic + ":");
+            probe.Ids.Distinct().Should().ContainSingle().Which.Should().StartWith("kafka:" + Topic + ":");
         }
         finally
         {
@@ -53,13 +59,11 @@ public sealed class KafkaSettlementTests : IAsyncLifetime
     [Fact]
     public async Task A_failed_dead_letter_produce_for_an_unparseable_record_does_not_stop_the_host_and_seeks_back_to_the_record()
     {
-        var suffix = Guid.NewGuid().ToString("N");
-        var topic = "t-" + suffix;
         using var logs = new RecordingLoggerProvider();
-        using var host = await StartHostAsync(topic, suffix, logs);
+        using var host = await StartHostAsync(Topic, _suffix, logs);
         var lifetime = host.Services.GetRequiredService<IHostApplicationLifetime>();
 
-        await ProduceAsync(topic, "no.such.Type", [1, 2, 3]);
+        await ProduceAsync(Topic, "no.such.Type", [1, 2, 3]);
 
         try
         {
