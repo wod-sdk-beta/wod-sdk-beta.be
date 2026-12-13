@@ -43,8 +43,9 @@ Provide a small, MediatR-API-compatible mediator so consumers don't take a hard 
 
 ### Performance
 
-- The mediator **SHOULD** cache the per-request-type dispatcher delegate for hot-path perf.
-- Reflection **MAY** be used to build dispatchers on first dispatch but **MUST NOT** be on the hot path after warm-up.
+- The mediator **SHOULD** cache one typed dispatcher per request type and per notification type for hot-path perf.
+- Reflection **MAY** be used to build dispatchers on first dispatch but **MUST NOT** be on the hot path after warm-up: a cached dispatcher is called, never `MethodInfo.Invoke`d.
+- A dispatcher **MUST** resolve its handlers and interceptors from the container on every call, never keep them.
 
 ### Registration
 

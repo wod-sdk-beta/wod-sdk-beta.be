@@ -1,15 +1,14 @@
 using System.Collections.Concurrent;
-using System.Reflection;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace WoD.Sdk.Beta.Be.Mediator;
 
-/// <summary>Provides the default <see cref="IMediator"/> — resolves handlers and pipeline behaviors via DI, caching the dispatcher delegate per request type.</summary>
+/// <summary>Provides the default <see cref="IMediator"/> — resolves handlers and pipeline behaviors via DI, caching one typed dispatcher per request type.</summary>
 /// <param name="serviceProvider">The provider that resolves handlers and pipeline behaviors.</param>
 public sealed class Mediator(IServiceProvider serviceProvider) : IMediator
 {
-    private static readonly ConcurrentDictionary<Type, RequestDispatcher> RequestDispatchers = new();
-    private static readonly ConcurrentDictionary<Type, PublishDispatcher> PublishDispatchers = new();
+    private static readonly ConcurrentDictionary<Type, object> RequestDispatchers = new();
+    private static readonly ConcurrentDictionary<Type, object> NotificationDispatchers = new();
 
     /// <inheritdoc />
     /// <param name="request">The request to dispatch.</param>
@@ -17,9 +16,8 @@ public sealed class Mediator(IServiceProvider serviceProvider) : IMediator
     public ValueTask<TResponse> SendAsync<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        var dispatcher = RequestDispatchers.GetOrAdd(request.GetType(), BuildRequestDispatcher);
-        // Dispatcher boxes the ValueTask<TResponse> once; unbox and return.
-        return (ValueTask<TResponse>)dispatcher(serviceProvider, request, cancellationToken);
+        var dispatcher = (RequestDispatcher<TResponse>)RequestDispatchers.GetOrAdd(request.GetType(), BuildRequestDispatcher<TResponse>);
+        return dispatcher.DispatchAsync(serviceProvider, request, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -35,64 +33,59 @@ public sealed class Mediator(IServiceProvider serviceProvider) : IMediator
         where TNotification : INotification
     {
         ArgumentNullException.ThrowIfNull(notification);
-        var dispatcher = PublishDispatchers.GetOrAdd(notification.GetType(), BuildPublishDispatcher);
-        return dispatcher(serviceProvider, notification, cancellationToken);
+        var dispatcher = (NotificationDispatcher)NotificationDispatchers.GetOrAdd(notification.GetType(), BuildNotificationDispatcher);
+        return dispatcher.DispatchAsync(serviceProvider, notification, cancellationToken);
     }
 
-    private delegate object RequestDispatcher(IServiceProvider sp, object request, CancellationToken ct);
+    private static object BuildRequestDispatcher<TResponse>(Type requestType) =>
+        Activator.CreateInstance(typeof(RequestDispatcher<,>).MakeGenericType(requestType, typeof(TResponse)))!;
 
-    private delegate ValueTask PublishDispatcher(IServiceProvider sp, object notification, CancellationToken ct);
+    private static object BuildNotificationDispatcher(Type notificationType) =>
+        Activator.CreateInstance(typeof(NotificationDispatcher<>).MakeGenericType(notificationType))!;
 
-    private static RequestDispatcher BuildRequestDispatcher(Type requestType)
+    private abstract class RequestDispatcher<TResponse>
     {
-        // Find the IRequest<TResponse> the request implements.
-        var iface = requestType
-            .GetInterfaces()
-            .FirstOrDefault(t => t.IsGenericType && t.GetGenericTypeDefinition() == typeof(IRequest<>))
-            ?? throw new InvalidOperationException($"{requestType} does not implement IRequest<>.");
-
-        var responseType = iface.GenericTypeArguments[0];
-
-        var method = typeof(Mediator)
-            .GetMethod(nameof(DispatchTyped), BindingFlags.NonPublic | BindingFlags.Static)!
-            .MakeGenericMethod(requestType, responseType);
-
-        // Invoke without wrapping synchronous exceptions that the error mapper must classify.
-        return (sp, req, ct) => method.Invoke(null, BindingFlags.DoNotWrapExceptions, binder: null, [sp, req, ct], culture: null)!;
+        public abstract ValueTask<TResponse> DispatchAsync(IServiceProvider sp, IRequest<TResponse> request, CancellationToken ct);
     }
 
-    private static ValueTask<TResponse> DispatchTyped<TRequest, TResponse>(IServiceProvider sp, TRequest request, CancellationToken ct)
-        where TRequest : IRequest<TResponse>
+    private sealed class RequestDispatcher<TRequest, TResponse> : RequestDispatcher<TResponse>
+        where TRequest : notnull, IRequest<TResponse>
     {
-        var handler = sp.GetRequiredService<IRequestHandler<TRequest, TResponse>>();
-        var behaviors = sp.GetServices<IRequestInterceptor<TRequest, TResponse>>().Reverse().ToArray();
-
-        RequestHandlerDelegate<TResponse> pipeline = () => handler.HandleAsync(request, ct);
-        foreach (var behavior in behaviors)
+        public override ValueTask<TResponse> DispatchAsync(IServiceProvider sp, IRequest<TResponse> request, CancellationToken ct)
         {
-            var current = pipeline;
-            pipeline = () => behavior.HandleAsync(request, current, ct);
+            var typed = (TRequest)request;
+            var handler = sp.GetRequiredService<IRequestHandler<TRequest, TResponse>>();
+            var services = sp.GetServices<IRequestInterceptor<TRequest, TResponse>>();
+            var interceptors = services as IRequestInterceptor<TRequest, TResponse>[] ?? [.. services];
+
+            RequestHandlerDelegate<TResponse> pipeline = () => handler.HandleAsync(typed, ct);
+            // Last registered sits next to the handler, the first one outermost.
+            for (var i = interceptors.Length - 1; i >= 0; i--)
+            {
+                var interceptor = interceptors[i];
+                var next = pipeline;
+                pipeline = () => interceptor.HandleAsync(typed, next, ct);
+            }
+
+            // Return the pipeline head directly (no await) so a sync-completing chain stays sync; each step awaits nextStep() once.
+            return pipeline();
         }
-
-        // Return the pipeline head directly (no await) so a sync-completing chain stays sync; each step awaits nextStep() once.
-        return pipeline();
     }
 
-    private static PublishDispatcher BuildPublishDispatcher(Type notificationType)
+    private abstract class NotificationDispatcher
     {
-        var method = typeof(Mediator)
-            .GetMethod(nameof(PublishTyped), BindingFlags.NonPublic | BindingFlags.Static)!
-            .MakeGenericMethod(notificationType);
-
-        return (sp, n, ct) => (ValueTask)method.Invoke(null, [sp, n, ct])!;
+        public abstract ValueTask DispatchAsync(IServiceProvider sp, INotification notification, CancellationToken ct);
     }
 
-    private static async ValueTask PublishTyped<TNotification>(IServiceProvider sp, TNotification notification, CancellationToken ct)
+    private sealed class NotificationDispatcher<TNotification> : NotificationDispatcher
         where TNotification : INotification
     {
-        var handlers = sp.GetServices<INotificationHandler<TNotification>>();
-        // Sequential by default; a throwing handler aborts the rest.
-        foreach (var h in handlers)
-            await h.HandleAsync(notification, ct).ConfigureAwait(false);
+        public override async ValueTask DispatchAsync(IServiceProvider sp, INotification notification, CancellationToken ct)
+        {
+            var typed = (TNotification)notification;
+            // Sequential by default; a throwing handler aborts the rest.
+            foreach (var handler in sp.GetServices<INotificationHandler<TNotification>>())
+                await handler.HandleAsync(typed, ct).ConfigureAwait(false);
+        }
     }
 }

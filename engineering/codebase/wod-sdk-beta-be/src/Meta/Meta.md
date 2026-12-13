@@ -63,13 +63,20 @@ public partial class Program;
 | `migrate` (built in) | `MigrateCommand` on the built host's services | the `migrate-result` line last |
 | `config` (built in) | `config check` on the built host's services ([config check](../Foundation/Configuration/ConfigCheck/config-check.md)) | the `config-result` line only |
 | a host verb (`AddHostVerb`) | on the built host's services | what the verb writes |
-| anything else, or none | the config checks, then `configureApp`, then serving until shutdown | the host's logs |
+| none, or one starting with `-` | the config checks, then `configureApp`, then serving until shutdown | the host's logs |
+| any other first argument | exits 2 without building a host, naming the known verbs on stderr (`unknown verb 'migrat'; known verbs: config, keys, migrate`) | nothing |
 
 - A host verb runs after `Build()` and before `configureApp`: no listener, hosted service or startup work; the host is
   disposed when the verb returns.
 - A host verb's console logs go to stderr for the rest of the process, so the verb's output stays the last stdout line.
 - A verb matches the first argument exactly; a known verb with wrong arguments answers its own usage error and exits
   non-zero, never serving.
+- A first argument that is not a verb and does not start with `-` is a typo, not an option: it exits 2 rather than serving.
+  Write command-line overrides as `--Key=value`; `Key=value` and `/Key` in first place are refused too, and so is an
+  empty first argument. When the refused argument contains `=` or starts with `/`, the message adds one sentence:
+  `unknown verb 'Shop:MaxItems=7'; known verbs: config, keys, migrate. Pass configuration as --Key=value.` A plain typo
+  (`migrat`) gets no such sentence.
+- `configureApp` throwing disposes the built app, then the exception leaves `RunAsync`.
 - A serving boot runs the `config check` checks first: a deployed boot (`DEPLOY_ENVIRONMENT` set) refuses on a finding
   and exits with the check's code; a local run logs the findings and serves.
 - `configureApp` takes `Action<WebApplication>` (`app => app.Configure()`) or `Func<WebApplication, Task>`

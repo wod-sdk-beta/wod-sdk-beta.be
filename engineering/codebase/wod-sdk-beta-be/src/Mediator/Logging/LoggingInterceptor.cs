@@ -1,10 +1,11 @@
 using System.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using WoD.Sdk.Beta.Be.Foundation.Results;
 
 namespace WoD.Sdk.Beta.Be.Mediator.Logging;
 
-/// <summary>Traces a mediator request and logs its start and successful completion.</summary>
+/// <summary>Traces a mediator request, logs its start and outcome at Debug, and marks a thrown or failed one as an error on the span.</summary>
 /// <param name="logger">The logger that records request start, completion, and failure.</param>
 public sealed partial class LoggingInterceptor<TRequest, TResponse>(ILogger<LoggingInterceptor<TRequest, TResponse>> logger)
     : IRequestInterceptor<TRequest, TResponse>
@@ -26,15 +27,37 @@ public sealed partial class LoggingInterceptor<TRequest, TResponse>(ILogger<Logg
         var sw = Stopwatch.StartNew();
         LogRequestStart(logger, name);
 
-        var response = await nextStep().ConfigureAwait(false);
+        TResponse response;
+        try
+        {
+            response = await nextStep().ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            activity?.SetStatus(ActivityStatusCode.Error);
+            activity?.SetTag("exception.type", exception.GetType().FullName);
+            LogRequestFailed(logger, name, sw.ElapsedMilliseconds, exception.GetType().Name);
+            throw;
+        }
+
+        if (response is IResult { IsSuccess: false })
+        {
+            activity?.SetStatus(ActivityStatusCode.Error);
+            if (FailureCode.Of(response) is { } code)
+                activity?.SetTag("error.code", code);
+        }
+
         LogRequestCompleted(logger, name, sw.ElapsedMilliseconds);
         return response;
     }
 
-    [LoggerMessage(EventId = 1001, Level = LogLevel.Information, Message = "→ {Request}")]
+    [LoggerMessage(EventId = 1001, Level = LogLevel.Debug, Message = "→ {Request}")]
     private static partial void LogRequestStart(ILogger logger, string request);
 
-    [LoggerMessage(EventId = 1002, Level = LogLevel.Information, Message = "← {Request} in {ElapsedMs}ms")]
+    [LoggerMessage(EventId = 1002, Level = LogLevel.Debug, Message = "← {Request} in {ElapsedMs}ms")]
     private static partial void LogRequestCompleted(ILogger logger, string request, long elapsedMs);
+
+    [LoggerMessage(EventId = 1003, Level = LogLevel.Debug, Message = "✗ {Request} threw {ExceptionType} after {ElapsedMs}ms")]
+    private static partial void LogRequestFailed(ILogger logger, string request, long elapsedMs, string exceptionType);
 
 }

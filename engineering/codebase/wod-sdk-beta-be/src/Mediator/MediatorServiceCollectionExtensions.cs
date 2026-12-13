@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
@@ -11,6 +12,7 @@ public static class MediatorServiceCollectionExtensions
 {
     /// <summary>Registers <see cref="IMediator"/> and scans the calling assembly for handlers.</summary>
     /// <param name="services">The service collection to configure.</param>
+    [MethodImpl(MethodImplOptions.NoInlining)] // GetCallingAssembly names the caller only while this frame stays its own
     public static IServiceCollection AddMediator(this IServiceCollection services)
         => services.AddMediator(Assembly.GetCallingAssembly());
 
@@ -57,7 +59,7 @@ public static class MediatorServiceCollectionExtensions
             typeof(INotificationHandler<>),
         };
 
-        foreach (var type in assembly.GetTypes())
+        foreach (var type in LoadableTypes(assembly))
         {
             if (type.IsAbstract || type.IsInterface || type.IsGenericTypeDefinition) continue;
 
@@ -69,6 +71,19 @@ public static class MediatorServiceCollectionExtensions
                     services.TryAddEnumerable(ServiceDescriptor.Transient(iface, type));
                 }
             }
+        }
+    }
+
+    // A type whose dependency is missing fails the whole GetTypes call; the types that did load still register.
+    private static Type[] LoadableTypes(Assembly assembly)
+    {
+        try
+        {
+            return assembly.GetTypes();
+        }
+        catch (ReflectionTypeLoadException exception)
+        {
+            return [.. exception.Types.OfType<Type>()];
         }
     }
 

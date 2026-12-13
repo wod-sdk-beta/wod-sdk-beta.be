@@ -43,6 +43,13 @@ See [Mediator.spec.md](./Mediator.spec.md) for the full surface and patterns.
 
 ## Registration
 
+`AddMediator()` scans the calling assembly (the method is marked `NoInlining`, so the caller stays the caller). A type
+that fails to load, such as a handler whose dependency is missing, is skipped; the handlers that did load still register.
+
+A send builds one typed dispatcher per request type on first use, keeps it for the process, and calls it without
+reflection; a notification does the same per notification type. Handlers and interceptors still come from the
+container on every call, and a handler's exception leaves unwrapped.
+
 `AddMediator` is safe to repeat: handlers and interceptors register once per type, `MediatorOptions` once per container,
 and a later call's `configure` runs after an earlier one. `ExceptionToResult = false` makes the always-registered
 exception interceptor pass through, so a module's opt-out survives the service's own `AddMediator`.

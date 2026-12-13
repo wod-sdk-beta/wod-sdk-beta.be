@@ -10,11 +10,14 @@ namespace WoD.Sdk.Beta.Be.Meta;
 /// <remarks>
 ///   - the first argument picks the path: a pre-host verb (<see cref="ServiceVerbs.AddPreHostVerb(string, Func{ServiceVerbInvocation, int})"/>)
 ///     runs before any builder exists; a host verb (<c>migrate</c>, <c>config</c> or <see cref="ServiceVerbs.AddHostVerb"/>) runs after
-///     <c>Build()</c> and before <c>Configure</c>; any other first argument, or none, serves
+///     <c>Build()</c> and before <c>Configure</c>; no argument, or one starting with <c>-</c>, serves; any other first argument is an unknown
+///     verb: it names the known verbs on stderr and exits 2 without building a host; one holding <c>=</c> or starting with <c>/</c> looks like a
+///     configuration override, so the message adds a sentence to pass it as <c>--Key=value</c>
 ///   - a verb's exit code is the process's; a known verb with wrong arguments answers its own usage error and never serves
 ///   - a host verb's stdout carries only the verb's output: the host's console logs go to stderr for the rest of the process
 ///   - a serving boot runs the <c>config check</c> checks before <c>Configure</c>: a deployed boot (<c>DEPLOY_ENVIRONMENT</c> set) refuses
 ///     on a finding and exits with the check's code, a local run logs the findings and serves
+///   - the built app is disposed when a serving boot's <c>configureApp</c> throws
 /// </remarks>
 /// <example>
 /// <code>
@@ -28,6 +31,8 @@ namespace WoD.Sdk.Beta.Be.Meta;
 /// </example>
 public static class ServiceHost
 {
+    private const int UnknownVerbExit = 2;
+
     /// <summary>Answers a verb, or builds, configures and serves the host until shutdown.</summary>
     /// <param name="args">The process arguments.</param>
     /// <param name="configureBuilder">Configures the application builder (services), as the host's <c>Configure(WebApplicationBuilder)</c>.</param>
@@ -114,18 +119,24 @@ public static class ServiceHost
                 await using (app.ConfigureAwait(false))
                     return await hostVerb(app.Services, invocation, ct).ConfigureAwait(false);
             }
+
+            if (!name.StartsWith('-'))
+            {
+                error.WriteLine($"unknown verb '{name}'; known verbs: {string.Join(", ", verbs.Names())}{OverrideHint(name)}");
+                return UnknownVerbExit;
+            }
         }
 
         var serving = Build(args, configureBuilder);
-        if (await ConfigCheckBoot.RunAsync(serving.Services, ServiceName(serving.Services), ct).ConfigureAwait(false) is { } refused)
+        await using (serving.ConfigureAwait(false))
         {
-            await serving.DisposeAsync().ConfigureAwait(false);
-            return refused;
-        }
+            if (await ConfigCheckBoot.RunAsync(serving.Services, ServiceName(serving.Services), ct).ConfigureAwait(false) is { } refused)
+                return refused;
 
-        await configureApp(serving).ConfigureAwait(false);
-        await serving.RunAsync(ct).ConfigureAwait(false);
-        return 0;
+            await configureApp(serving).ConfigureAwait(false);
+            await serving.RunAsync(ct).ConfigureAwait(false);
+            return 0;
+        }
     }
 
     private static Func<IServiceProvider, ServiceVerbInvocation, CancellationToken, Task<int>>? HostVerb(string name, ServiceVerbs verbs, bool isProcess) =>
@@ -137,6 +148,10 @@ public static class ServiceHost
                 ConfigCheckCommand.RunAsync(services, ServiceName(services), [ConfigCheckCommand.Name, .. invocation.Arguments], invocation.Output, invocation.Error, ct),
             _ => verbs.TryGetHost(name, out var run) ? run : null,
         };
+
+    /// <summary>A refused <c>Key=value</c> or <c>/Key</c> is a configuration override written without its dashes: says how to write it.</summary>
+    private static string OverrideHint(string name) =>
+        name.Contains('=') || name.StartsWith('/') ? ". Pass configuration as --Key=value." : string.Empty;
 
     private static WebApplication Build(string[] args, Action<WebApplicationBuilder> configureBuilder)
     {

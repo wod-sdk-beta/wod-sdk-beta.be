@@ -16,7 +16,7 @@ namespace WoD.Sdk.Beta.Be.Web.Tests.Meta;
 
 /// <summary>
 /// The service host dispatches a <c>Program.cs</c>'s verbs: a pre-host verb before any builder, a host verb on the built
-/// services without serving, built-in <c>migrate</c> and <c>config</c>; any other first argument serves.
+/// services without serving, built-in <c>migrate</c> and <c>config</c>; an option or no argument serves, any other first argument exits 2.
 /// </summary>
 public sealed class ServiceHostTests
 {
@@ -102,20 +102,107 @@ public sealed class ServiceHostTests
         ConfigCheckResult.FromOutput(run.Output.ToString())!.Unknown.Should().Equal("Shop:MaxItemz");
     }
 
-    [Theory]
-    [InlineData]
-    [InlineData("serve-please")]
-    [InlineData("--urls", "http://127.0.0.1:0")]
-    public async Task OtherFirstArguments_ShouldServe(params string[] args)
+    [Fact]
+    public async Task Run_ShouldServe_WhenThereAreNoArguments()
     {
         var run = new HostRun();
 
-        var exit = await run.RunAsync(args, verbs => verbs.AddPreHostVerb("keys", _ => 9));
+        var exit = await run.RunAsync([], verbs => verbs.AddPreHostVerb("keys", _ => 9));
 
         exit.Should().Be(0);
         run.AppConfigured.Should().BeTrue();
         run.Probe!.Started.Should().BeTrue("a serving boot starts its hosted services");
         run.Output.ToString().Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("--urls", "http://127.0.0.1:0")]
+    [InlineData("--Shop:MaxItems=7")]
+    [InlineData("--environment=Development")]
+    public async Task Run_ShouldServe_WhenTheFirstArgumentIsAnOption(params string[] args)
+    {
+        var run = new HostRun();
+
+        var exit = await run.RunAsync(args, verbs => verbs.AddPreHostVerb("keys", _ => 9));
+
+        exit.Should().Be(0, run.Error.ToString());
+        run.AppConfigured.Should().BeTrue();
+        run.Probe!.Started.Should().BeTrue("a serving boot starts its hosted services");
+        run.Output.ToString().Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("serve-please")]
+    [InlineData("migrat", "--all")]
+    [InlineData("Config", "check")]
+    public async Task Run_ShouldExitWith2_ForAnUnknownVerb(params string[] args)
+    {
+        var run = new HostRun();
+
+        var exit = await run.RunAsync(args, verbs => verbs
+            .AddPreHostVerb("keys", _ => 9)
+            .AddHostVerb("reindex", (_, _, _) => Task.FromResult(3)));
+
+        exit.Should().Be(2);
+        run.Error.ToString().Should().Be($"unknown verb '{args[0]}'; known verbs: config, keys, migrate, reindex{Environment.NewLine}");
+        run.Output.ToString().Should().BeEmpty("stdout stays the verbs'");
+        run.BuilderConfigured.Should().BeFalse("no host is built for an unknown verb");
+        run.AppConfigured.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("Shop:MaxItems=7")]
+    [InlineData("/urls")]
+    public async Task Run_ShouldExitWith2_ForAKeyValueFirstArgument(string first)
+    {
+        var run = new HostRun();
+
+        var exit = await run.RunAsync([first, "--Shop:MaxItems=7"], verbs => verbs.AddPreHostVerb("keys", _ => 9));
+
+        exit.Should().Be(2);
+        run.Error.ToString().Should().Be(
+            $"unknown verb '{first}'; known verbs: config, keys, migrate. Pass configuration as --Key=value.{Environment.NewLine}");
+        run.Output.ToString().Should().BeEmpty();
+        run.BuilderConfigured.Should().BeFalse("no host is built for a refused first argument");
+        run.AppConfigured.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Run_ShouldExitWith2_ForAnEmptyFirstArgument()
+    {
+        var run = new HostRun();
+
+        var exit = await run.RunAsync([string.Empty], verbs => verbs.AddPreHostVerb("keys", _ => 9));
+
+        exit.Should().Be(2);
+        run.Error.ToString().Should().Be($"unknown verb ''; known verbs: config, keys, migrate{Environment.NewLine}");
+        run.BuilderConfigured.Should().BeFalse("no host is built for an empty first argument");
+        run.AppConfigured.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("serve-please")]
+    [InlineData("migrat")]
+    public async Task Run_ShouldNotHintAtOverrides_ForAPlainUnknownVerb(string first)
+    {
+        var run = new HostRun();
+
+        var exit = await run.RunAsync([first], verbs => verbs.AddPreHostVerb("keys", _ => 9));
+
+        exit.Should().Be(2);
+        run.Error.ToString().Should().NotContain("--Key=value", "a typo in a verb is not a configuration override");
+    }
+
+    [Fact]
+    public async Task Run_ShouldDisposeTheApp_WhenConfigureAppThrows()
+    {
+        var run = new HostRun(failConfigureApp: true);
+
+        var act = () => run.RunAsync([]);
+
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("configureApp failed");
+        run.Disposal.Disposed.Should().BeTrue("the built app is disposed before the exception leaves");
+        run.Probe!.Started.Should().BeFalse("a failed configure never serves");
     }
 
     [Theory]
@@ -179,8 +266,10 @@ public sealed class ServiceHostTests
     }
 
     /// <summary>One <see cref="ServiceHost"/> run over a TestServer host that stops as soon as it has started.</summary>
-    private sealed class HostRun(Dictionary<string, string?>? settings = null)
+    private sealed class HostRun(Dictionary<string, string?>? settings = null, bool failConfigureApp = false)
     {
+        private static readonly TimeSpan Bound = TimeSpan.FromSeconds(5);
+
         public StringWriter Output { get; } = new();
 
         public StringWriter Error { get; } = new();
@@ -191,8 +280,14 @@ public sealed class ServiceHostTests
 
         public StartProbe? Probe { get; private set; }
 
-        public Task<int> RunAsync(string[] args, Action<ServiceVerbs>? verbs = null) =>
-            ServiceHost.RunAsync(args, ConfigureBuilder, ConfigureAppAsync, verbs, Output, Error, CancellationToken.None);
+        public DisposalProbe Disposal { get; } = new();
+
+        public async Task<int> RunAsync(string[] args, Action<ServiceVerbs>? verbs = null)
+        {
+            // A booting server that never stops must not hang the test: the token ends it after 5 s.
+            using var bounded = new CancellationTokenSource(Bound);
+            return await ServiceHost.RunAsync(args, ConfigureBuilder, ConfigureAppAsync, verbs, Output, Error, bounded.Token);
+        }
 
         private void ConfigureBuilder(WebApplicationBuilder builder)
         {
@@ -202,6 +297,7 @@ public sealed class ServiceHostTests
             builder.Services.AddSingleton(new ApiDefaultsOptions { ServiceName = "shop" });
             builder.Services.AddSingleton(new Marker("registered"));
             builder.Services.AddValidatedSettings<ShopLimits>(builder.Configuration, "Shop", _ => { });
+            builder.Services.AddSingleton(_ => Disposal);
             var probe = new StartProbe();
             Probe = probe;
             builder.Services.AddHostedService(_ => probe);
@@ -210,9 +306,24 @@ public sealed class ServiceHostTests
         private Task ConfigureAppAsync(WebApplication app)
         {
             AppConfigured = true;
+            if (failConfigureApp)
+            {
+                // The container owns a singleton only once it has created it.
+                app.Services.GetRequiredService<DisposalProbe>();
+                throw new InvalidOperationException("configureApp failed");
+            }
+
             app.Lifetime.ApplicationStarted.Register(app.Lifetime.StopApplication);
             return Task.CompletedTask;
         }
+    }
+
+    /// <summary>Records whether the container disposed it.</summary>
+    private sealed class DisposalProbe : IDisposable
+    {
+        public bool Disposed { get; private set; }
+
+        public void Dispose() => Disposed = true;
     }
 
     /// <summary>A service the builder registers.</summary>

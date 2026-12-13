@@ -9,7 +9,7 @@ namespace WoD.Sdk.Beta.Be.Meta;
 ///     (<c>keys generate</c> printing a PEM bundle)
 ///   - a host verb runs on the built host's services without serving: no listener, hosted service or startup work; the
 ///     host's console logs go to stderr, so stdout carries only what the verb writes
-///   - a verb matches the first argument exactly; any other first argument serves
+///   - a verb matches the first argument exactly; any other first argument that does not start with <c>-</c> is an unknown verb
 /// </remarks>
 public sealed class ServiceVerbs
 {
@@ -65,6 +65,8 @@ public sealed class ServiceVerbs
         _host.Add(name, run);
         return this;
     }
+
+    internal string[] Names() => [.. BuiltIn.Concat(_preHost.Keys).Concat(_host.Keys).Order(StringComparer.Ordinal)];
 
     internal bool TryGetPreHost(string name, out Func<ServiceVerbInvocation, CancellationToken, Task<int>> run) =>
         _preHost.TryGetValue(name, out run!);

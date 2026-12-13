@@ -1,3 +1,4 @@
+using System.Reflection;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using WoD.Sdk.Beta.Be.Mediator;
@@ -30,6 +31,34 @@ public sealed class AddMediatorTests
     private sealed class ScanNoteHandlerB : INotificationHandler<ScanNote>
     {
         public ValueTask HandleAsync(ScanNote notification, CancellationToken cancellationToken) => ValueTask.CompletedTask;
+    }
+
+    // An assembly one of whose types cannot load: GetTypes throws with the loadable types and a null for the rest.
+    private sealed class PartiallyLoadableAssembly : Assembly
+    {
+        public override Type[] GetTypes() => throw new ReflectionTypeLoadException(
+            [typeof(ScanQueryHandler), null, typeof(ScanNoteHandlerA)],
+            [new TypeLoadException("a dependency is missing")]);
+    }
+
+    [Fact]
+    public void AddMediator_ShouldBeMarkedNoInlining()
+    {
+        var method = typeof(MediatorServiceCollectionExtensions).GetMethod(nameof(MediatorServiceCollectionExtensions.AddMediator), [typeof(IServiceCollection)]);
+
+        method.Should().NotBeNull();
+        method!.MethodImplementationFlags.Should().HaveFlag(MethodImplAttributes.NoInlining, "GetCallingAssembly names the caller only while this frame stays its own");
+    }
+
+    [Fact]
+    public void AddMediator_ShouldRegisterTheLoadableHandlers_WhenSomeTypesFailToLoad()
+    {
+        var provider = new ServiceCollection()
+            .AddMediator(new PartiallyLoadableAssembly())
+            .BuildServiceProvider();
+
+        provider.GetService<IRequestHandler<ScanQuery, int>>().Should().BeOfType<ScanQueryHandler>();
+        provider.GetServices<INotificationHandler<ScanNote>>().Should().ContainSingle().Which.Should().BeOfType<ScanNoteHandlerA>();
     }
 
     [Fact]
