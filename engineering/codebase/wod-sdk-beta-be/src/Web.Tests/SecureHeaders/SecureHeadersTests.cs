@@ -62,6 +62,34 @@ public sealed class SecureHeadersTests
         return await client.GetAsync(new Uri(path, UriKind.Relative));
     }
 
+    /// <summary>Asks over HTTPS for a host that is not loopback: the preset sends HSTS only there, as browsers would honour it.</summary>
+    private static async Task<HttpResponseMessage> GetOverHttpsAsync(WebApplication app)
+    {
+        using var client = app.GetTestClient();
+
+        return await client.GetAsync(new Uri("https://api.example.test/"));
+    }
+
+    [Fact]
+    public async Task SecureHeaders_ShouldOmitIncludeSubDomains_ByDefault()
+    {
+        await using var app = await StartHeaderHostAsync();
+
+        using var response = await GetOverHttpsAsync(app);
+
+        response.Headers.GetValues("Strict-Transport-Security").Should().ContainSingle().Which.Should().Be("max-age=31536000");
+    }
+
+    [Fact]
+    public async Task SecureHeaders_ShouldSendIncludeSubDomains_WhenOptedIn()
+    {
+        await using var app = await StartHeaderHostAsync(options => options.HstsIncludeSubDomains = true);
+
+        using var response = await GetOverHttpsAsync(app);
+
+        response.Headers.GetValues("Strict-Transport-Security").Should().ContainSingle().Which.Should().Be("max-age=31536000; includeSubDomains");
+    }
+
     [Fact]
     public async Task UseOwaspSecureHeaders_ShouldEmitBothCrossOriginPolicies_WhenUnconfigured()
     {

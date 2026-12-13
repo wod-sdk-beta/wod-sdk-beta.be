@@ -21,7 +21,7 @@ can store a replay response or release the reservation; a stale owner cannot dis
 A key acquired under one response type refuses another type with a conflict.
 
 `AddIdempotencyStore(o => …)` registers the validated `IdempotencyOptions` (`Ttl`, one day; `PendingLease`, 5 minutes) and
-the in-memory store unless another store is registered; `AddMediatorDeduplicatingInterceptor()` calls it.
+the in-memory store unless another store is registered; `AddMediatorDeduplicatingInterceptor()` calls it. The default repository is one singleton per service provider.
 
 The in-memory store keeps its responses in a private `MemoryCache`, not the shared `IMemoryCache`, so a cache clear such as
 a reconnect's local eviction cannot drop a stored replay; it implements `IDisposable`. It expires a reservation after

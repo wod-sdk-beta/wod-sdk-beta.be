@@ -36,7 +36,6 @@ public sealed class MasterKeyBrokerTests : IDisposable
         first.ToString().Should().Be("MasterKeyRead { present }").And.NotContain(Convert.ToBase64String(key));
         first.Key![0] ^= 0xFF;
         source.Read().Key.Should().Equal(key, "a caller clearing its copy leaves the next read whole");
-        source.TryLoadKey().Should().Equal(key);
         source.Location.Should().Be(KeyFile);
     }
 
@@ -46,15 +45,11 @@ public sealed class MasterKeyBrokerTests : IDisposable
         var source = new FileMasterKeyBroker(KeyFile);
 
         source.Read().Should().Match<MasterKeyRead>(read => read.Key == null && read.Problem == MasterKeyRead.Missing);
-        source.TryLoadKey().Should().BeNull();
         foreach (var content in new[] { "", "not base64!", Convert.ToBase64String(new byte[16]), Convert.ToBase64String(new byte[33]), new string('A', 1100) })
         {
             File.WriteAllText(KeyFile, content);
             source.Read().Problem.Should().Be(MasterKeyRead.Invalid, content);
         }
-
-        var load = () => source.TryLoadKey();
-        load.Should().Throw<MasterKeyFormatException>().Which.Message.Should().NotContain("AAAA");
     }
 
     [Fact]

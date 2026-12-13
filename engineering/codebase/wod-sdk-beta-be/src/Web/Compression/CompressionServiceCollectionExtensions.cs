@@ -2,6 +2,7 @@ using System.IO.Compression;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace WoD.Sdk.Beta.Be.Web.Compression;
 
@@ -9,6 +10,7 @@ namespace WoD.Sdk.Beta.Be.Web.Compression;
 public static class CompressionServiceCollectionExtensions
 {
     /// <summary>Registers response compression. Pair with <c>app.UseResponseCompression()</c>.</summary>
+    /// <remarks>A response that says <c>Cache-Control: no-store</c> and an endpoint marked <c>WithoutResponseCompression()</c> go out uncompressed.</remarks>
     /// <param name="services">The service collection to configure.</param>
     public static IServiceCollection AddBrotliGzipCompression(this IServiceCollection services)
     {
@@ -24,6 +26,9 @@ public static class CompressionServiceCollectionExtensions
             options.Providers.Add<BrotliCompressionProvider>();
             options.Providers.Add<GzipCompressionProvider>();
         });
+
+        // The framework registers its own provider with TryAdd; the no-store aware one takes its place.
+        services.Replace(ServiceDescriptor.Singleton<IResponseCompressionProvider, NoStoreAwareResponseCompressionProvider>());
 
         services.Configure<BrotliCompressionProviderOptions>(o => o.Level = CompressionLevel.Fastest);
         services.Configure<GzipCompressionProviderOptions>(o => o.Level = CompressionLevel.Fastest);

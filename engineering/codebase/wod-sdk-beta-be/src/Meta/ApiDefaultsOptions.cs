@@ -50,6 +50,12 @@ public sealed record ApiDefaultsOptions
     /// <summary>Gets or sets whether the opener policy is <c>same-origin-allow-popups</c>, which OAuth popups such as Google Identity Services need. Default off.</summary>
     public bool AllowCrossOriginOpenerPopups { get; set; }
 
+    /// <summary>
+    /// Gets or sets whether <c>Strict-Transport-Security</c> carries <c>includeSubDomains</c>, which pins every subdomain of the
+    /// host to HTTPS for a year. Default off; opt in only when every subdomain serves HTTPS.
+    /// </summary>
+    public bool HstsIncludeSubDomains { get; set; }
+
     /// <summary>Gets or sets whether a response carries <c>Cross-Origin-Embedder-Policy: require-corp</c>, which blocks a cross-origin subresource that ships no CORP opt-in. Default on.</summary>
     public bool EnableCrossOriginEmbedderPolicy { get; set; } = true;
 

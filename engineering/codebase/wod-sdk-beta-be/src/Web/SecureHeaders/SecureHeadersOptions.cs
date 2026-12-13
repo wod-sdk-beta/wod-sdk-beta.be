@@ -12,6 +12,12 @@ public sealed record SecureHeadersOptions
     /// </summary>
     public bool AllowOpenerPopups { get; set; }
 
+    /// <summary>
+    /// Gets or sets whether <c>Strict-Transport-Security</c> carries <c>includeSubDomains</c>, which pins every subdomain of the
+    /// host to HTTPS for a year; turn it on only when each of them serves HTTPS. Default off.
+    /// </summary>
+    public bool HstsIncludeSubDomains { get; set; }
+
     /// <summary>Gets or sets whether a response carries <c>Cross-Origin-Embedder-Policy: require-corp</c>, which blocks a cross-origin subresource that ships no CORP opt-in.</summary>
     public bool EnableCrossOriginEmbedderPolicy { get; set; } = true;
 

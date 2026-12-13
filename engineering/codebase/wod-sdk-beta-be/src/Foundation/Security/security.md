@@ -81,11 +81,14 @@ public sealed class Vault(MasterKeyUnsealService unsealer, IValueCipher cipher, 
   purpose open only under the same string — never change one for stored data.
 - **Random 96-bit nonce per encryption**, never reused under one key; 128-bit tag. Decrypt throws
   `AuthenticationTagMismatchException` on any tamper / wrong key / wrong AAD — never returns corrupt bytes.
-- **Sealed until unsealed.** `ISealService` with no key stays sealed (wrap/unwrap throw). A malformed key throws
-  `MasterKeyFormatException` (key-free message, safe to log). Restart → sealed again.
+- **Sealed until unsealed.** `ISealService` with no key stays sealed (wrap/unwrap throw) and logs why (the problem
+  code). A malformed key throws `MasterKeyFormatException` (key-free message, safe to log). Restart → sealed again.
+- **One key path, one lock.** Both consumers read through `IMasterKeyBroker.Read()`. `SealService` guards its key with a
+  reader-writer lock: concurrent `Unseal()` calls load it once, and `Dispose()` waits for a running wrap or unwrap
+  before clearing the key.
 - **Swap the key source** by registering your own `IMasterKeyBroker` before `AddEnvelopeCryptography`
   (it uses `TryAddSingleton`); `AddFileMasterKeyBroker` replaces the broker in either order. A broker implements
-  `Location`, `Read()` and `CheckAccess()`; `TryLoadKey()` defaults to `Read()`.
+  `Location`, `Read()` and `CheckAccess()`.
 - Parity: `EnvelopeParityVectorTests` pins payloads, a canary and fingerprints written before these blocks moved here.
 
 ## See also

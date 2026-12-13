@@ -17,4 +17,5 @@ var app = builder.Build();
 app.UseCors(CorsServiceCollectionExtensions.DefaultPolicyName);
 ```
 
-Pass no origins → permissive `AllowAnyOrigin` (use only in dev / sandboxes).
+Pass no origins → `ArgumentException`: an empty list is never read as any origin. A host that serves one origin skips the
+registration; `AddApiDefaults` registers the policy only when `CorsOrigins` is not empty.

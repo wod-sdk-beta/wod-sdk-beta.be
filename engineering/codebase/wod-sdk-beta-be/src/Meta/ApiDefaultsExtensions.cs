@@ -148,6 +148,7 @@ public static class ApiDefaultsExtensions
         {
             headers.EnableCrossOriginOpenerPolicy = options.EnableCrossOriginOpenerPolicy;
             headers.AllowOpenerPopups = options.AllowCrossOriginOpenerPopups;
+            headers.HstsIncludeSubDomains = options.HstsIncludeSubDomains;
             headers.EnableCrossOriginEmbedderPolicy = options.EnableCrossOriginEmbedderPolicy;
             foreach (var path in options.CrossOriginEmbeddingPaths)
                 headers.CrossOriginEmbeddingPaths.Add(path);

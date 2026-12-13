@@ -11,25 +11,27 @@ public static class CorsServiceCollectionExtensions
     /// <summary>Holds credentialed policy name.</summary>
     public const string CredentialedPolicyName = "credentialed";
 
-    /// <summary>Adds a default CORS policy for the given origins (empty list allows any origin); no credentials.</summary>
+    /// <summary>Adds a default CORS policy for the given origins; no credentials.</summary>
     /// <param name="services">The service collection to configure.</param>
     /// <param name="allowedOrigins">Exact origins permitted (scheme, host, and port).</param>
+    /// <exception cref="ArgumentException"><paramref name="allowedOrigins"/> is empty: an empty list is never read as any origin.</exception>
     public static IServiceCollection AddDefaultCorsPolicy(this IServiceCollection services, params string[] allowedOrigins)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(allowedOrigins);
 
+        if (allowedOrigins.Length == 0)
+            throw new ArgumentException(
+                "A CORS policy requires at least one explicit origin: an empty list would open the API to every site. " +
+                "Skip the registration to serve same-origin only.",
+                nameof(allowedOrigins));
+
         services.AddCors(options =>
         {
             options.AddPolicy(DefaultPolicyName, b =>
-            {
-                if (allowedOrigins.Length == 0)
-                    b.AllowAnyOrigin();
-                else
-                    b.WithOrigins(allowedOrigins);
-
-                b.AllowAnyHeader().AllowAnyMethod();
-            });
+                b.WithOrigins(allowedOrigins)
+                    .AllowAnyHeader()
+                    .AllowAnyMethod());
         });
 
         return services;

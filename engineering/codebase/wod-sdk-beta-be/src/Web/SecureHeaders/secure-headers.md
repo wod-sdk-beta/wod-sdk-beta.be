@@ -15,7 +15,20 @@ var app = builder.Build();
 app.UseOwaspSecureHeaders();
 ```
 
-Headers applied: HSTS · X-Content-Type-Options · X-Frame-Options: DENY · Referrer-Policy · Permissions-Policy · Cross-Origin-{Opener,Embedder,Resource}-Policy · Server header removed.
+Headers applied: HSTS (one year, `includeSubDomains` only on request) · X-Content-Type-Options · X-Frame-Options: DENY · Referrer-Policy · Permissions-Policy · Cross-Origin-{Opener,Embedder,Resource}-Policy · Server header removed.
+
+## HSTS and subdomains
+
+`Strict-Transport-Security` carries `max-age=31536000` and no `includeSubDomains`: the pin covers the host that answered,
+not every subdomain under it, since one subdomain still on plain HTTP would become unreachable for a year. A host whose
+subdomains all serve HTTPS opts in:
+
+```csharp
+app.UseOwaspSecureHeaders(headers => headers.HstsIncludeSubDomains = true);
+builder.AddApiDefaults(o => o.HstsIncludeSubDomains = true);   // the boot-floor equivalent, forwarded to the preset
+```
+
+Under `AddApiDefaults` set it there and do not also call `UseOwaspSecureHeaders`, or the response carries two HSTS policies.
 
 ## Cross-origin isolation
 

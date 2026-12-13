@@ -1,6 +1,6 @@
 # Security (Envelope Cryptography) — spec
 
-*Last updated: 2026-10-30*
+*Last updated: 2026-12-13*
 
 > **Concrete API + usage.** Updated when public surface changes.
 
@@ -42,9 +42,9 @@ builder.Services.AddFileMasterKeyBroker(o => o.Path = "/srv/app/root.key");
 | Member | Returns | Notes |
 |---|---|---|
 | `IsSealed` | `bool` | `true` until the KEK is loaded. |
-| `Unseal()` | `void` | Loads the KEK via `IMasterKeyBroker`; no-op (stays sealed) when none configured; throws `MasterKeyFormatException` when malformed. |
+| `Unseal()` | `void` | Reads the KEK once through `IMasterKeyBroker.Read()`, however many callers unseal at once; no-op (stays sealed, logs the problem code) when there is none; throws `MasterKeyFormatException` when `invalid`. |
 | `GenerateDataKey()` | `byte[]` | Fresh random 256-bit DEK. |
-| `WrapDataKey(byte[] dataKey, string associatedData)` | `EncryptedPayload` | Encrypts the DEK under the KEK. Throws `InvalidOperationException` if sealed. |
+| `WrapDataKey(byte[] dataKey, string associatedData)` | `EncryptedPayload` | Encrypts the DEK under the KEK. Throws `InvalidOperationException` if sealed. Wrap and unwrap read the key under a shared lock; `Dispose` takes it exclusively, so the key is never cleared under a running wrap. |
 | `UnwrapDataKey(EncryptedPayload wrapped, string associatedData)` | `byte[]` | Decrypts the DEK. Throws if sealed / AAD mismatch. |
 
 ### `IMasterKeyBroker` (default `EnvironmentMasterKeyBroker`, singleton)
@@ -54,14 +54,12 @@ builder.Services.AddFileMasterKeyBroker(o => o.Path = "/srv/app/root.key");
 | `Location` | `string` | Where the key is read from — `env:{variable}` or the file path; safe to show. |
 | `Read()` | `MasterKeyRead` | Reads now: a fresh key copy the caller clears, or the problem; the stamp changes with the content. |
 | `CheckAccess()` | `string?` | `missing` / `unreadable` / `exposed` without reading the key; `null` passes. |
-| `TryLoadKey()` | `byte[]?` | `null` when no key configured; throws `MasterKeyFormatException` on bad base64 / wrong length. Default: from `Read()`. |
 
 ### `FileMasterKeyBroker` (`IMasterKeyBroker`, singleton)
 
 `FileMasterKeyBroker(string path)` — one base64 256-bit line; over 1 KiB, empty or not 32 bytes → `invalid`; a file the
 process may not read → `missing`; stamp `"{lastWriteTicks}:{length}"`; `CheckAccess()` → `missing` / `unreadable` /
-`exposed` (group or others may open it), `null` when owner-only. `TryLoadKey()` throws `MasterKeyFormatException` on
-`invalid`, returns `null` otherwise without a key.
+`exposed` (group or others may open it), `null` when owner-only.
 
 ### `MasterKeyRead` (sealed record)
 

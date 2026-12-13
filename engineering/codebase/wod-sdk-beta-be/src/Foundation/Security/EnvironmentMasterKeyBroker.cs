@@ -39,36 +39,6 @@ internal sealed class EnvironmentMasterKeyBroker(EnvelopeCryptographyOptions opt
     public string? CheckAccess() =>
         string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(_options.MasterKeyEnvironmentVariable)) ? MasterKeyRead.Missing : null;
 
-    /// <inheritdoc />
-    public byte[]? TryLoadKey()
-    {
-        var envVar = _options.MasterKeyEnvironmentVariable;
-        var raw = Environment.GetEnvironmentVariable(envVar);
-        if (string.IsNullOrWhiteSpace(raw))
-            return null;
-
-        byte[] key;
-        try
-        {
-            key = Convert.FromBase64String(raw);
-        }
-        catch (FormatException ex)
-        {
-            // Never surface the raw value — only the env-var name, which is not secret.
-            throw new MasterKeyFormatException($"Master key in '{envVar}' is not valid base64.", ex);
-        }
-
-        if (key.Length != KeySizeConstants.SymmetricKeyBytes)
-        {
-            // Clear the wrong-sized buffer before throwing — it may still hold partial key material.
-            CryptographicOperations.ZeroMemory(key);
-            throw new MasterKeyFormatException(
-                $"Master key in '{envVar}' must decode to {KeySizeConstants.SymmetricKeyBytes} bytes.");
-        }
-
-        return key;
-    }
-
     /// <summary>A content stamp that changes with <paramref name="text"/> without revealing it.</summary>
     private static string Stamp(string text)
     {

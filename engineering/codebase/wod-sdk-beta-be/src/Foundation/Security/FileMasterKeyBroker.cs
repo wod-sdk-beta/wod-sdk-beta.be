@@ -12,8 +12,8 @@ namespace WoD.Sdk.Beta.Be.Foundation.Security;
 ///   - a file over 1 KiB, empty, or not decoding to exactly 32 bytes reads as <see cref="MasterKeyRead.Invalid"/>
 ///   - a file the process may not read reads as <see cref="MasterKeyRead.Missing"/>; <see cref="CheckAccess"/> tells
 ///     <see cref="MasterKeyRead.Unreadable"/> apart
-///   - <see cref="TryLoadKey"/> throws <see cref="MasterKeyFormatException"/> for an invalid file, and a missing one
-///     leaves <see cref="ISealService"/> sealed
+///   - <see cref="ISealService"/> throws <see cref="MasterKeyFormatException"/> for an invalid file, and a missing one
+///     leaves it sealed
 /// </remarks>
 /// <param name="path">The file's absolute path.</param>
 public sealed class FileMasterKeyBroker(string path) : IMasterKeyBroker
@@ -102,17 +102,5 @@ public sealed class FileMasterKeyBroker(string path) : IMasterKeyBroker
             if (text is not null)
                 Array.Clear(text);
         }
-    }
-
-    /// <inheritdoc />
-    /// <exception cref="MasterKeyFormatException">The file holds no base64 256-bit key.</exception>
-    public byte[]? TryLoadKey()
-    {
-        var read = Read();
-        if (read.Key is { } key)
-            return key;
-        if (read.Problem == MasterKeyRead.Invalid)
-            throw new MasterKeyFormatException($"The master key file '{path}' holds no base64 256-bit key.");
-        return null;
     }
 }

@@ -9,9 +9,12 @@ public static class SecureHeadersExtensions
     /// <summary>Holds the resource-policy header name.</summary>
     private const string ResourcePolicyHeader = "Cross-Origin-Resource-Policy";
 
+    /// <summary>Holds the HSTS lifetime, one year.</summary>
+    private const int HstsMaxAgeSeconds = 60 * 60 * 24 * 365;
+
     /// <summary>Uses a hardened API secure-headers preset (HSTS, nosniff, frame-deny, referrer, permissions, and cross-origin policies).</summary>
     /// <param name="app">The application request pipeline.</param>
-    /// <param name="configure">Optional configuration; relaxes the opener policy for popups or switches either policy off.</param>
+    /// <param name="configure">Optional configuration; relaxes the opener policy for popups, switches either policy off or opts HSTS into subdomains.</param>
     public static IApplicationBuilder UseOwaspSecureHeaders(this IApplicationBuilder app, Action<SecureHeadersOptions>? configure = null)
     {
         ArgumentNullException.ThrowIfNull(app);
@@ -50,7 +53,6 @@ public static class SecureHeadersExtensions
         {
             policies
                 .AddDefaultSecurityHeaders()
-                .AddStrictTransportSecurityMaxAgeIncludeSubDomains(maxAgeInSeconds: 60 * 60 * 24 * 365)
                 .AddContentTypeOptionsNoSniff()
                 .AddFrameOptionsDeny()
                 .AddReferrerPolicyStrictOriginWhenCrossOrigin()
@@ -62,6 +64,12 @@ public static class SecureHeadersExtensions
                 .AddCrossOriginEmbedderPolicy(b => b.RequireCorp())
                 .AddCrossOriginResourcePolicy(b => b.SameOrigin())
                 .RemoveServerHeader();
+
+            // Subdomains join the pin only when the host says every one of them serves HTTPS.
+            if (options.HstsIncludeSubDomains)
+                policies.AddStrictTransportSecurityMaxAgeIncludeSubDomains(HstsMaxAgeSeconds);
+            else
+                policies.AddStrictTransportSecurityMaxAge(HstsMaxAgeSeconds);
 
             // AddDefaultSecurityHeaders seeds both policies, so an opt-out removes the entry rather than skipping it.
             if (!options.EnableCrossOriginOpenerPolicy)
