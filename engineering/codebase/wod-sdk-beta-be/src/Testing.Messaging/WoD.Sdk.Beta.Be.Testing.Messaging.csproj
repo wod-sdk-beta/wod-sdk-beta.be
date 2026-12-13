@@ -25,9 +25,8 @@
   </PropertyGroup>
 
   <!-- Match the mono-lib's shared framework so Microsoft.Extensions.* + IServiceCollection keep ONE type identity
-       across core + this package (mirrors Testing.Data / Testing.Integrations; without it, restore hits an NU1109
-       DI downgrade vs the core's transitive HeaderPropagation→DI 10.0.9). Also supplies Microsoft.Extensions.Hosting
-       for the harness's one-call host. -->
+       across core + this package (mirrors Testing.Data / Testing.Integrations). Also supplies
+       Microsoft.Extensions.Hosting for the harness's one-call host. -->
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>

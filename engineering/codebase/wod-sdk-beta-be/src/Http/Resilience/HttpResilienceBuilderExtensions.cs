@@ -9,6 +9,10 @@ namespace WoD.Sdk.Beta.Be.Http.Resilience;
 public static class HttpResilienceBuilderExtensions
 {
     /// <summary>Adds the standard resilience handler (retry, circuit breaker, and timeouts) tuned from <see cref="HttpResilienceOptions"/>, over <c>Microsoft.Extensions.Http.Resilience</c>.</summary>
+    /// <remarks>
+    /// Replaces every resilience or hedging handler already on the client, including the one <c>AddApiDefaults</c> adds when
+    /// <c>OutboundHttpDefaults</c> is on, so attempts never multiply. Not meant to be chained with another SDK helper on one client: the last one wins.
+    /// </remarks>
     /// <param name="builder">The HTTP client builder to extend.</param>
     /// <param name="configure">Optional override of the SDK resilience defaults.</param>
     public static IHttpClientBuilder AddSdkResilience(
@@ -20,6 +24,11 @@ public static class HttpResilienceBuilderExtensions
         var options = new HttpResilienceOptions();
         configure?.Invoke(options);
         options.Validate();
+
+        // Replace, never stack: the host defaults (or an earlier call) already put a retry layer on this client, and two layers multiply the attempts.
+#pragma warning disable EXTEXP0001 // RemoveAllResilienceHandlers is [Experimental] in Microsoft.Extensions.Http.Resilience and is the only way to drop a pipeline another call added; ApiDefaultsOutboundHttpTests fail if it changes.
+        builder.RemoveAllResilienceHandlers();
+#pragma warning restore EXTEXP0001
 
         builder.AddStandardResilienceHandler(handler =>
         {

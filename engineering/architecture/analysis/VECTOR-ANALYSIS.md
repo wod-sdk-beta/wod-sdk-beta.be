@@ -16,7 +16,7 @@
 |---|:--:|---|---|
 | **Foundation** | 4 | improve | Base layer; error/result model **unified** (5), security + audit (5); missing `Result` combinators, async validation |
 | **Web** | 4 | improve | Exception→ProblemDetails→hosting triad solid; one **dead `Results/` folder**; OpenAPI thin (no UI/security schemes) |
-| **Http** | 4 | improve | Outbound near-complete (Refit, Polly-v8 resilience, hedging, OAuth2-CC, mTLS); no static-bearer handler, no typed `HttpClientError` |
+| **Http** | 4 | improve | Outbound near-complete (Polly-v8 resilience, hedging, OAuth2-CC, mTLS; the unused Refit and header-propagation wrappers were dropped in B5 P10); no static-bearer handler, no typed `HttpClientError` |
 | **Mediator** | 4–5 | improve | MediatR-free facade; **result-absorption resolved** (`AppResult<T>`); all 5 behaviors real; docs stale; streaming a non-goal |
 | **Messaging** | 4 | improve | Real bus + 3 live brokers + outbox/inbox/saga/webhooks; **saga not durable**, 7 scaffold brokers, no metrics/health |
 | **Data** | 4 | improve | Contracts/audit/soft-delete/**migrator (5, standout)** solid; PG floor **drops pooling+retry**; no UoW, no bulk, Postgres-biased |
@@ -119,7 +119,7 @@ Far past its stale docs (`README`/`CLAUDE` still say "planned"). Real transport-
 ### 2.5 Web / Http / Meta / Observability / Mediator / Codes / Testing / Jobs / Comms / Media / Integrations — condensed
 
 - **Web (4):** ExceptionHandling **5**, ErrorMapping/ProblemDetails/Hosting/Cors/SecureHeaders/RateLimit/Compression/Versioning/Json all **4**, OpenApi/OutputCache/Contracts **3**, **`Results/` = dead folder (0 `.cs`, doc describes deleted types)**. Improve: delete dead folder+doc, OpenAPI enrichment (security schemes + Swagger/Scalar UI), wire MVC validation filter into `AddApiDefaults`.
-- **Http (4):** resilience **5**, refit/core/hedging/auth-handlers/header-propagation **4**. Establish a typed `HttpClientError` model (the one acknowledged hole) + a plain static-bearer/API-key handler.
+- **Http (4):** resilience **5**, core/hedging/auth-handlers **4** (the Refit and header-propagation wrappers were dropped as unused in B5 P10). Establish a typed `HttpClientError` model (the one acknowledged hole) + a plain static-bearer/API-key handler.
 - **Meta (4):** composes foundation+observability(5 of 8)+web(9). **Doesn't fold** caching/http/messaging/jobs/comms/tenancy/ai/flags/media/integrations; **`AppErrorObserver` error seam not wired**; **web-only** (no worker/background-host entrypoint). Improve: wire error observer, add worker floor, fold newer vectors as they mature.
 - **Observability (3):** tracing/metrics/logging **4**; **health-checks = 1** (bare `AddHealthChecks()` passthrough, zero Xabaril providers); **logs not bridged to OTLP** (breaks the LOCKED Trace+Metrics+**Logs** triad; OTLP XML-doc even claims logs it doesn't wire); **redaction = 0**. Improve: real health-check providers, log→OTLP bridge, Serilog masking policy.
 - **Mediator (4–5):** core dispatch **5**, result-absorption **5** (exceeds its planning doc), 5 behaviors **4–5**. Improve: sync stale docs (`Send`→`SendAsync`, 2-generic→1-generic `AppResult`); parallel-publish for notifications; dogfood into products (delete their `Common/Mediator` copies).

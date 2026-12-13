@@ -62,6 +62,20 @@ public sealed record ApiDefaultsOptions
     /// <summary>Gets the path prefixes whose responses, static files included, other origins may embed (<c>Cross-Origin-Resource-Policy: cross-origin</c>).</summary>
     public IList<string> CrossOriginEmbeddingPaths { get; } = [];
 
+    /// <summary>
+    /// Gets or sets whether every <see cref="HttpClient"/> the host creates through <c>IHttpClientFactory</c> carries the SDK
+    /// resilience pipeline (retry, circuit breaker, timeouts), through <c>ConfigureHttpClientDefaults</c>. Default off: a client
+    /// keeps its own handlers until the host opts in.
+    /// </summary>
+    /// <remarks>
+    /// A client's own SDK resilience replaces the defaults instead of stacking on them: <c>AddSdkResilience</c>, <c>AddSdkHedging</c>
+    /// and <c>AddResilientClient</c> remove every resilience handler already on the client before they add theirs. Those helpers
+    /// are not meant to be chained on one client: the last one wins. A client that adds <c>AddStandardResilienceHandler</c> directly
+    /// must call <c>RemoveAllResilienceHandlers()</c> first (<c>[Experimental]</c>, diagnostic <c>EXTEXP0001</c>), or its retries
+    /// multiply with the defaults' (4 x 4 = 16 attempts against an always-failing server).
+    /// </remarks>
+    public bool OutboundHttpDefaults { get; set; }
+
     /// <summary>Liveness endpoint path. Default <c>/health</c>.</summary>
     public string HealthEndpointPath { get; set; } = "/health";
 

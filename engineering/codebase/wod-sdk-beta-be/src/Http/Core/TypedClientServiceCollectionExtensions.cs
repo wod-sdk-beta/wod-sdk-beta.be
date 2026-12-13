@@ -3,10 +3,10 @@ using WoD.Sdk.Beta.Be.Http.Resilience;
 
 namespace WoD.Sdk.Beta.Be.Http.Core;
 
-/// <summary>Provides registration for plain <see cref="HttpClient"/> typed clients (no Refit) with the SDK resilience pipeline.</summary>
+/// <summary>Provides registration for plain <see cref="HttpClient"/> typed clients with the SDK resilience pipeline.</summary>
 public static class TypedClientServiceCollectionExtensions
 {
-    /// <summary>Registers typed client <typeparamref name="TClient"/> with <paramref name="baseAddress"/> and the SDK resilience pipeline (retry, circuit breaker, and timeouts).</summary>
+    /// <summary>Registers typed client <typeparamref name="TClient"/> with <paramref name="baseAddress"/> and the SDK resilience pipeline (retry, circuit breaker, and timeouts). The pipeline replaces the <c>AddApiDefaults</c> one, so attempts never multiply.</summary>
     /// <typeparam name="TClient">The typed-client class.</typeparam>
     /// <param name="services">The service collection to configure.</param>
     /// <param name="baseAddress">The API base address.</param>
@@ -31,7 +31,7 @@ public static class TypedClientServiceCollectionExtensions
             .AddSdkResilience(configureResilience);
     }
 
-    /// <summary>Registers a named <see cref="HttpClient"/> with <paramref name="baseAddress"/> and the SDK resilience pipeline. Resolve via <see cref="IHttpClientFactory.CreateClient(string)"/>.</summary>
+    /// <summary>Registers a named <see cref="HttpClient"/> with <paramref name="baseAddress"/> and the SDK resilience pipeline, which replaces the <c>AddApiDefaults</c> one so attempts never multiply. Resolve via <see cref="IHttpClientFactory.CreateClient(string)"/>.</summary>
     /// <param name="services">The service collection to configure.</param>
     /// <param name="name">The logical name of the client.</param>
     /// <param name="baseAddress">The API base address.</param>

@@ -215,12 +215,10 @@ publication was recorded in the adoption track. Consumer upgrades are separate.
 
 | Capability | Purpose | Status |
 |---|---|---|
-| `WoD.Sdk.Beta.Be.Http` | Meta — Refit + resilience defaults | planned |
-| `WoD.Sdk.Beta.Be.Http.Refit` | `AddRefitApiClient<TApi>(baseAddr, …)` — Refit client + SDK JSON + resilience baked in; `CreateDefaultRefitSettings()` | scaffold |
-| `WoD.Sdk.Beta.Be.Http.Resilience` | `AddSdkResilience()` (`IHttpClientBuilder` ext) + tunable `HttpResilienceOptions` over `Microsoft.Extensions.Http.Resilience` (Polly v8) | scaffold |
+| `WoD.Sdk.Beta.Be.Http` | Meta — resilience defaults | planned |
+| `WoD.Sdk.Beta.Be.Http.Resilience` | `AddSdkResilience()` (`IHttpClientBuilder` ext) + tunable `HttpResilienceOptions` over `Microsoft.Extensions.Http.Resilience` 10.8.0 (Polly v8; `RemoveAllResilienceHandlers` arrived after 9.1.0); `AddApiDefaults(o => o.OutboundHttpDefaults = true)` puts it on every `IHttpClientFactory` client (default off), and a client's own SDK resilience, hedging or `AddResilientClient` replaces it | scaffold |
 | `WoD.Sdk.Beta.Be.Http.Core` | `AddResilientClient<TClient>` / `AddResilientClient(name, …)` — plain typed/named HttpClient + SDK resilience | scaffold |
 | `WoD.Sdk.Beta.Be.Http.Hedging` | `AddSdkHedging()` — standard-hedging preset (parallel attempt racing) + tunable `HttpHedgingOptions`; for idempotent latency-sensitive calls | scaffold |
-| `WoD.Sdk.Beta.Be.Http.HeaderPropagation` | `AddConventionalHeaderPropagation(…)` + `AddPropagatedHeaders()` — X-Correlation-Id / X-Request-Id defaults over `Microsoft.AspNetCore.HeaderPropagation` | scaffold |
 | `WoD.Sdk.Beta.Be.Http.Auth.OAuth2ClientCredentials` | `AddOAuth2ClientCredentials()` — client_credentials bearer handler; per-client-name token cache, single-flight fetch, refresh skew | scaffold |
 | `WoD.Sdk.Beta.Be.Http.Auth.Mtls` | `AddMutualTls()` — client-certificate `SocketsHttpHandler` (loaded cert or PKCS#12 path) | scaffold |
 | `WoD.Sdk.Beta.Be.Integrations.Instagram` | `AddInstagramIntegration` → `IInstagramClient` — bounded Business Discovery media pages, provider-specific token source, cursor continuation and sanitized diagnostics | implemented (mono-lib, unreleased) |

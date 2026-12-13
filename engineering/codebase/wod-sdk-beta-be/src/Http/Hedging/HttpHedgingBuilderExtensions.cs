@@ -10,7 +10,11 @@ namespace WoD.Sdk.Beta.Be.Http.Hedging;
 public static class HttpHedgingBuilderExtensions
 {
     /// <summary>Adds the standard hedging handler (parallel attempt racing, per-endpoint circuit breaker, and timeouts) tuned from <see cref="HttpHedgingOptions"/>.</summary>
-    /// <remarks>Alternative to <c>AddSdkResilience</c>: use hedging for latency-sensitive idempotent calls, sequential retry otherwise; don't stack both on one client.</remarks>
+    /// <remarks>
+    /// Alternative to <c>AddSdkResilience</c>: use hedging for latency-sensitive idempotent calls, sequential retry otherwise.
+    /// Replaces every resilience or hedging handler already on the client, including the one <c>AddApiDefaults</c> adds when
+    /// <c>OutboundHttpDefaults</c> is on, so attempts never multiply. Not meant to be chained with another SDK helper on one client: the last one wins.
+    /// </remarks>
     /// <param name="builder">The HTTP client builder to extend.</param>
     /// <param name="configure">Optional override of the SDK hedging defaults.</param>
     public static IStandardHedgingHandlerBuilder AddSdkHedging(
@@ -22,6 +26,11 @@ public static class HttpHedgingBuilderExtensions
         var options = new HttpHedgingOptions();
         configure?.Invoke(options);
         options.Validate();
+
+        // Replace, never stack: a retry layer from the host defaults (or an earlier call) around the hedging pipeline multiplies the attempts.
+#pragma warning disable EXTEXP0001 // RemoveAllResilienceHandlers is [Experimental] in Microsoft.Extensions.Http.Resilience and is the only way to drop a pipeline another call added; ApiDefaultsOutboundHttpTests fail if it changes.
+        builder.RemoveAllResilienceHandlers();
+#pragma warning restore EXTEXP0001
 
         builder.AddHttpMessageHandler(() => new HedgingReplaySafetyHandler());
 

@@ -446,13 +446,13 @@ Subpath: `wod-sdk-beta.be.http`.
 | Item | Verdict | Note |
 |---|---|---|
 | `IHttpClientFactory` typed clients | LOCKED | |
-| **Refit** as default declarative client | LOCKED | MIT; AOT-friendly v7+ |
+| **Refit** as default declarative client | SKIP | No SDK wrapper (BE1-28, 0 callers); a consumer registers Refit with its own `AddRefitClient` |
 | `Microsoft.Extensions.Http.Resilience` standard handler | LOCKED | Default |
 | Standard-Hedging handler | NEXT | Per-route opt-in |
 | OTel HttpClient instrumentation | LOCKED | Default |
 | Bearer / mTLS / OAuth client-credentials handlers | NEXT | Convention helpers |
 | Flurl.Http | MAYBE | Spike — pleasant for ad-hoc |
-| RestSharp | SKIP | Refit covers it |
+| RestSharp | SKIP | `IHttpClientFactory` typed clients cover it |
 | WireMock.Net for tests | NEXT | In `.testing` package |
 | Kiota / NSwag client codegen | LATER | Tooling companion |
 
@@ -685,7 +685,7 @@ Decoupled from UI lib's P1–P6. Reasoning:
 | **P0 — testing scaffold (parallel track)** | `testing` companion package | `WebApiTestHost<T>` + Testcontainers fixtures (Postgres, Redis, RabbitMQ, Mongo, Kafka, Azurite) + Verify + AwesomeAssertions + Bogus + WireMock.Net | n/a — never stops; grows with every wrapper |
 | **P1 — boot floor** | foundation + `observability` + `web` (basics) | Hosting / DI conventions / Options + source-gen validation / Serilog→`ILogger<T>` seam / OTel SDK + auto-instrumentation / ProblemDetails (built-in + Hellang) / `Microsoft.AspNetCore.OpenApi` / Health checks (Xabaril core providers) / Rate limiting / Output cache (HybridCache memory mode) / Secure-headers middleware / `TimeProvider` + Cronos / Analyzer pack + `.editorconfig` | "Hello World API with logs/traces/health/openapi/rate-limit/problemdetails" — broadest applicability, lowest risk |
 | **P2 — request pipeline + auth** | `mediator` + `validation` + `errors` + `identity` | In-proc mediator (our facade, MediatR-API-compat) / FluentValidation pipeline behavior / `IExceptionHandler` global / **Identity API endpoints + JWT bearer + OIDC** / Vogen + Ardalis.GuardClauses / ErrorOr Result type / OneOf / Idempotency middleware | Stateless API (microservice doing HTTP + JWT + downstream calls) — no DB needed |
-| **P3 — persistence + outbound** | `data` + `caching` + `http` | EF Core (SqlServer/Npgsql/Pomelo/Sqlite) + audit interceptor + soft-delete filter / Dapper / EFCore.BulkExtensions / EFCore.NamingConventions / EFCore.Projectables / HybridCache + Redis L2 / Refit + `Microsoft.Extensions.Http.Resilience` / DbUp + EF Migrations runners | Single-instance API with persistence — no horizontal scale |
+| **P3 — persistence + outbound** | `data` + `caching` + `http` | EF Core (SqlServer/Npgsql/Pomelo/Sqlite) + audit interceptor + soft-delete filter / Dapper / EFCore.BulkExtensions / EFCore.NamingConventions / EFCore.Projectables / HybridCache + Redis L2 / `Microsoft.Extensions.Http.Resilience` / DbUp + EF Migrations runners | Single-instance API with persistence — no horizontal scale |
 | **P4 — distributed essentials** | `messaging` + `jobs` + `comms` | DotNetCore.CAP outbox + inbox / Hangfire (Postgres/Redis storage) / Comms abstractions (`IEmailBroker` MailKit, `ISmsSender` Twilio, `IPushSender` FCM/dotAPNS) / Webhook delivery infra (HMAC + retry + DLQ) | Multi-instance reliable distributed services |
 | **P5 — multi-tenant + AI + flags** | `tenancy` + `ai` + `feature-flags` | Finbuckle multi-tenancy (per-row only) / `Microsoft.Extensions.AI` + Semantic Kernel + provider adapters / vector store adapters (Pgvector, Redis, Qdrant, Pinecone, Milvus, Chroma) / `Microsoft.FeatureManagement` + OpenFeature seam | SaaS-shaped products with AI features |
 | **P6 — heavy domain extensions** | `realtime` + `storage` + `search` + `workflow` + extras | SignalR + Redis backplane + SSE / FluentStorage + ImageSharp + QuestPDF + ClosedXML + CsvHelper + Markdig / Postgres tsvector + OpenSearch adapter / Stateless workflow / Aspire integrations / OpenIddict OIDC server adapter / GraphQL (HotChocolate) / OData / AsyncAPI / Kiota client gen / Native AOT certification / Payment adapters (Stripe.net) / Geo (NetTopologySuite + MaxMind) / Email templating (FluentEmail) / OCR (Tesseract) / Documents (DocFX site) | Domain-complete platform |
@@ -776,7 +776,7 @@ Things we deliberately won't build, with rationale.
 
 **P2 (request pipeline + auth)** — the seam everything else hangs on: in-proc mediator / FluentValidation pipeline / `IExceptionHandler` / Identity API endpoints + JWT + OIDC / Vogen + Guard clauses / ErrorOr + OneOf / Idempotency.
 
-**P3 (persistence + outbound)** — EF Core + audit/soft-delete + Dapper + bulk + HybridCache + Redis + Refit + resilience.
+**P3 (persistence + outbound)** — EF Core + audit/soft-delete + Dapper + bulk + HybridCache + Redis + resilience.
 
 **P4 (distributed essentials)** — DotNetCore.CAP outbox + Hangfire jobs + comms abstractions + webhook infra.
 

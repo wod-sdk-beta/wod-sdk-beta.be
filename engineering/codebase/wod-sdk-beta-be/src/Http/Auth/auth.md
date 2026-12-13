@@ -84,6 +84,20 @@ One singleton cache serves both grants; the client name is not in the key.
 
 - The exception's message holds the client name, the status and a registered error code, never server text.
 
+## Mutual TLS
+
+```csharp
+services.AddHttpClient("ledger")
+    .AddMutualTls(options => options.CertificatePath = "/run/secrets/client.pfx");   // or options.ClientCertificate = cert
+```
+
+- `AddMutualTls` replaces the client's primary handler with a `SocketsHttpHandler` that presents the certificate on
+  every TLS handshake; a server that requires a client certificate sees exactly that one.
+- `ClientCertificate` (a loaded certificate with its private key) wins over `CertificatePath` (PKCS#12, with
+  `CertificatePassword`); setting neither throws `InvalidOperationException` when the handler is first built.
+- `DangerousAcceptAnyServerCertificate` skips server validation for loopback tests; never set it against a real endpoint.
+- Proven end to end against a Kestrel host that requires a client certificate: `MutualTlsTests`.
+
 ## Testing
 
 Swap the token endpoint's primary handler by its public name:

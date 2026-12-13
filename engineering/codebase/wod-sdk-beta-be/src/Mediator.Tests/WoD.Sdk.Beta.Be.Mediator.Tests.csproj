@@ -23,7 +23,7 @@
 
   <!-- The core mono-lib carries FrameworkReference Microsoft.AspNetCore.App; match it so
        Microsoft.Extensions.* (DI, etc.) resolve from the shared framework instead of as CPM-pinned
-       packages — otherwise the lib's transitive HeaderPropagation 10.0.9 downgrade-conflicts the 10.0.3 pin. -->
+       packages. -->
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>

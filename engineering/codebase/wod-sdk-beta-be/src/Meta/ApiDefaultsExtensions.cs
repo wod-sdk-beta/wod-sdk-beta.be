@@ -20,6 +20,7 @@ using WoD.Sdk.Beta.Be.Web.Hosting;
 using WoD.Sdk.Beta.Be.Web.OpenApi;
 using WoD.Sdk.Beta.Be.Web.OutputCache;
 using WoD.Sdk.Beta.Be.Http.Errors;
+using WoD.Sdk.Beta.Be.Http.Resilience;
 using WoD.Sdk.Beta.Be.Web.ConditionalRequests;
 using WoD.Sdk.Beta.Be.Web.Idempotency;
 using WoD.Sdk.Beta.Be.Web.ProblemDetails;
@@ -122,6 +123,12 @@ public static class ApiDefaultsExtensions
         if (options.CorsOrigins.Count > 0)
         {
             builder.Services.AddDefaultCorsPolicy([.. options.CorsOrigins]);
+        }
+
+        // Opt-in: it wraps every client of the host, so a host that builds its own pipeline must not get a second one by surprise.
+        if (options.OutboundHttpDefaults)
+        {
+            builder.Services.ConfigureHttpClientDefaults(client => client.AddSdkResilience());
         }
 
         return builder;

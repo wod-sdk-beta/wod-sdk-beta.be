@@ -26,10 +26,16 @@ app.Run();
 
 | Side | Concerns |
 |---|---|
-| `AddApiDefaults` | settings files (`appsettings.Target.json`, a local run's `appsettings.Local.json`; [configuration](../Foundation/Configuration/configuration.md#settings-files)) · Serilog (`UseSerilogConventional`) · TimeProvider · OTel tracing (the health and readiness probes stay untraced) + metrics + OTLP · health checks · proxy-aware hosting · OpenAPI · trace-aware ProblemDetails · validation exception handler · per-IP rate limit · output cache · Brotli/Gzip compression · CORS (when origins given) · FluentValidation scan (when assemblies given) |
+| `AddApiDefaults` | settings files (`appsettings.Target.json`, a local run's `appsettings.Local.json`; [configuration](../Foundation/Configuration/configuration.md#settings-files)) · Serilog (`UseSerilogConventional`) · TimeProvider · OTel tracing (the health and readiness probes stay untraced) + metrics + OTLP · health checks · proxy-aware hosting · OpenAPI · trace-aware ProblemDetails · validation exception handler · per-IP rate limit · output cache · Brotli/Gzip compression · CORS (when origins given) · FluentValidation scan (when assemblies given) · SDK resilience on every `HttpClient` (when `OutboundHttpDefaults` is on) |
 | `UseApiDefaults` | forwarded headers · OWASP secure headers · compression · routing · CORS · optional identity seam · rate limiter · output cache · OpenAPI endpoint · `/health` · readiness endpoint (when `ReadinessEndpointPath` is set) |
 
-Every concern has an off-flag on `ApiDefaultsOptions`; defaults are all-on.
+Every concern has an off-flag on `ApiDefaultsOptions`; defaults are all-on, except the opt-ins named below.
+
+`OutboundHttpDefaults` (default `false`) wraps every `HttpClient` that `IHttpClientFactory` creates in the SDK resilience
+pipeline (`ConfigureHttpClientDefaults` + `AddSdkResilience()`: replay-safe retry, circuit breaker, timeouts;
+[outbound HTTP](../Http/Core/Core.md#resilience-on-every-client-opt-in)). Off, a client keeps exactly the handlers its host registered.
+On, a client's own `AddSdkResilience`, `AddSdkHedging` or `AddResilientClient` replaces the defaults (the last SDK helper wins); a
+direct `AddStandardResilienceHandler` must call `RemoveAllResilienceHandlers()` first, or the attempts multiply.
 
 `ReadinessEndpointPath` (default `null`) maps a readiness endpoint that reports only the checks tagged
 `ReadinessTag` (default `ready`, as `AddDatabaseReadinessCheck` tags), and `/health` then skips them: a host whose
