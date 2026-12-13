@@ -53,6 +53,12 @@ public static partial class MigrationConstants
     /// <summary>Holds the folder, beside a set's <c>Migrations</c> folder, that carries its <c>NNN-name.json</c> seed files.</summary>
     public const string SeedsFolderName = "Seeds";
 
+    /// <summary>Holds the longest <c>applied_by</c> stamp the history and seed journal columns hold (<c>varchar(60)</c>); a longer one is refused before any script runs.</summary>
+    public const int AppliedByMaxLength = 60;
+
+    /// <summary>Holds the longest <c>version</c> stamp the history column holds (<c>varchar(20)</c>); a longer <see cref="MigrationOptions.Version"/> is refused before any script runs.</summary>
+    public const int VersionMaxLength = 20;
+
     /// <summary>Holds the metadata key that marks a failure as busy: a lock was not acquired within its bound.</summary>
     public const string BusyMetadataKey = "busy";
 

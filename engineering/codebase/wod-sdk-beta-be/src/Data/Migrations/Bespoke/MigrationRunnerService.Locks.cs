@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Microsoft.Extensions.Logging;
 using WoD.Sdk.Beta.Be.Foundation.Results;
 
 namespace WoD.Sdk.Beta.Be.Data.Migrations.Bespoke;
@@ -15,13 +16,32 @@ public sealed partial class MigrationRunnerService
         }
         catch (DbException releaseFailure)
         {
-            LogRollbackFailed(releaseFailure);
+            DiscardLockedConnection(conn, releaseFailure);
         }
         catch (InvalidOperationException releaseFailure)
         {
-            LogRollbackFailed(releaseFailure);
+            DiscardLockedConnection(conn, releaseFailure);
         }
     }
+
+    /// <summary>Ends the session of a connection whose unlock failed, so its advisory locks die with it instead of riding the pool to the next caller.</summary>
+    /// <param name="conn">The connection that holds the locks.</param>
+    /// <param name="releaseFailure">The unlock's failure.</param>
+    private void DiscardLockedConnection(DbConnection conn, Exception releaseFailure)
+    {
+        LogLockReleaseFailed(releaseFailure, options.SetName);
+        try
+        {
+            dialect.DiscardConnection(conn);
+        }
+        catch (Exception discardFailure) when (discardFailure is DbException or InvalidOperationException)
+        {
+            LogLockReleaseFailed(discardFailure, options.SetName);
+        }
+    }
+
+    [LoggerMessage(EventId = 3027, Level = LogLevel.Error, Message = "Set {Set}: releasing the migration lock failed; the connection is discarded so the session, and the lock with it, ends.")]
+    private partial void LogLockReleaseFailed(Exception exception, string set);
 
     /// <summary>Restores the session's lock timeout after a no-transaction script without masking an earlier failure.</summary>
     /// <param name="conn">The connection.</param>

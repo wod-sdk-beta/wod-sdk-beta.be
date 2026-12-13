@@ -12,7 +12,7 @@ builder.Services.AddPostgresHangfireJobs(config.GetConnectionString("jobs")!,
     o => { o.WorkerCount = 8; o.Queues.Add("critical"); o.Queues.Add("default"); });
 
 var app = builder.Build();
-app.UseHangfireJobsDashboard();          // /jobs, local requests only by default
+app.UseHangfireJobsDashboard();          // /jobs, loopback requests only by default
 
 // usage
 _jobs.Enqueue<IInvoiceService>(s => s.GenerateAsync(orderId));
@@ -25,5 +25,7 @@ _recurring.AddOrUpdate<ICleanupService>("nightly-cleanup", s => s.RunAsync(), Cr
 - On the persistence floor's database: `AddPostgresHangfireJobs(opts, storage => storage.QueuePollInterval = …)` resolves
   `DatabaseSettings` from `AddPostgresPersistence` — one connection string, `DB_CONNECTION` override included.
 - Short retry delays: set `opts.SchedulePollingInterval` — Hangfire moves delayed jobs every 15 s by default.
-- Dashboard off-loopback: pass `localRequestsOnly: false` **only** behind your own auth.
+- Dashboard off-loopback: pass your own filters, `app.UseHangfireJobsDashboard("/jobs", [new AdminOnlyFilter()])` (`IDashboardAuthorizationFilter`).
+  They replace the loopback rule, so they decide every request; an empty list throws, because Hangfire reads an empty list as allow-all.
+  The old boolean argument is gone (`false` only ever left the dashboard local).
 - ⚠️ License: Hangfire is **LGPL-3.0** — the sole exception to the permissive-only rule, blessed by `targets.md` §6 (P4). Revisit before any non-beta distill.

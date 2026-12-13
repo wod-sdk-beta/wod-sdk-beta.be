@@ -1,6 +1,8 @@
 using AwesomeAssertions;
 using Dapper;
 using WoD.Sdk.Beta.Be.Data.Migrations.Bespoke;
+using WoD.Sdk.Beta.Be.Foundation.Errors;
+using WoD.Sdk.Beta.Be.Foundation.Results;
 using WoD.Sdk.Beta.Be.Migrations.Tests.Harness;
 using WoD.Sdk.Beta.Be.Testing.Data.Migrations;
 
@@ -106,6 +108,22 @@ public sealed class SeedTests(MigratorPostgresFixture fixture) : EngineTestBase(
 
         refused.Exit.Should().Be(1);
         refused.Sets.Single().Message.Should().Contain("mode");
+    }
+
+    [Fact]
+    public async Task Seed_ShouldRefuseAnAppliedByOver60Chars_BeforeAnyJournalWrite()
+    {
+        WriteSchema();
+        WriteSeed("001-plans", "upsert", """{ "table": "plans", "key": ["code"], "rows": [ { "code": "free", "name": "Free", "max_codes": 3 } ] }""");
+        await using var host = CreateSeededHost();
+        (await Engine(host).ApplyAsync()).Exit.Should().Be(0);
+
+        var result = await host.Sets.GetRunner("catalog").SeedAsync(new string('a', 61));
+
+        result.IsFailure(out var error, out _).Should().BeTrue();
+        error!.Type.Should().Be(AppErrorType.Validation);
+        (await TableExistsAsync("public", "seed_history")).Should().BeFalse();
+        (await ScalarAsync<long>("select count(*) from plans")).Should().Be(0);
     }
 
     /// <inheritdoc />

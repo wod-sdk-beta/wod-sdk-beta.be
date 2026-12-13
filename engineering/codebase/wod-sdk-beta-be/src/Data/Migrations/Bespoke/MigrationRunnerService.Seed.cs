@@ -10,6 +10,8 @@ public sealed partial class MigrationRunnerService
     public async Task<Result<MigrationOperationReport>> SeedAsync(string appliedBy, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(appliedBy);
+        if (CheckAppliedBy(appliedBy) is { } overlong)
+            return Result<MigrationOperationReport>.Fail(overlong);
         if (ScanSeeds().IsFailure(out var malformed, out var seeds))
             return Result<MigrationOperationReport>.Fail(malformed);
         if (seeds.Count == 0)

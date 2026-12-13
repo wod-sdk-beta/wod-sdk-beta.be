@@ -43,6 +43,11 @@
                       ReferenceOutputAssembly="false" />
   </ItemGroup>
 
+  <!-- The tool is not referenced as an assembly (its linked engine would clash with the mono-lib's); its command builder and runner compile in so a test drives them in process, with args and an environment function. Program.cs stays out. -->
+  <ItemGroup>
+    <Compile Include="../Data/Migrations/cli/*.cs" Exclude="../Data/Migrations/cli/Program.cs" LinkBase="Harness/Cli" />
+  </ItemGroup>
+
   <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>

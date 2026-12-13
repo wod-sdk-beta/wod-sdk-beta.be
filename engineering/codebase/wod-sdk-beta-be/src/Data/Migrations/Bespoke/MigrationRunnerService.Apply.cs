@@ -23,6 +23,8 @@ public sealed partial class MigrationRunnerService
     public async Task<Result<MigrationOperationReport>> ApplyAsync(string appliedBy, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(appliedBy);
+        if (CheckAppliedBy(appliedBy) is { } overlong)
+            return Result<MigrationOperationReport>.Fail(overlong);
         if (Scan().IsFailure(out var malformed, out var source))
             return Result<MigrationOperationReport>.Fail(malformed);
 
@@ -45,6 +47,9 @@ public sealed partial class MigrationRunnerService
                     LogUpToDate(applied.Count);
                     return Result<MigrationOperationReport>.Ok(MigrationOperationReport.Unchanged with { LockWaitMs = waitMs });
                 }
+
+                if (CheckVersion() is { } overlongVersion)
+                    return Result<MigrationOperationReport>.Fail(overlongVersion);
 
                 if ((await MigrationSetSchemaResolver.ResolveAsync(dialect, _owners, conn, null, pending, ct)).IsFailure(out var unresolved, out var runnable))
                     return Result<MigrationOperationReport>.Fail(unresolved);
@@ -88,6 +93,21 @@ public sealed partial class MigrationRunnerService
             },
             ct, requireExtensions: true);
     }
+
+    /// <summary>Refuses a stamp the <c>applied_by</c> columns cannot hold, so a script never runs ahead of a record that would fail.</summary>
+    /// <param name="appliedBy">The host stamp.</param>
+    /// <returns>The refusal, or null when the stamp fits.</returns>
+    private AppError? CheckAppliedBy(string appliedBy) => appliedBy.Length > MigrationConstants.AppliedByMaxLength
+        ? AppErrorFactory.Validation(
+            $"Set '{options.SetName}': appliedBy is {appliedBy.Length} characters; the history columns hold {MigrationConstants.AppliedByMaxLength}. Nothing ran.")
+        : null;
+
+    /// <summary>Refuses a <see cref="MigrationOptions.Version"/> the history <c>version</c> column cannot hold, so no script runs and no row is written ahead of a record that would fail.</summary>
+    /// <returns>The refusal, or null when the version fits.</returns>
+    private AppError? CheckVersion() => options.Version.Length > MigrationConstants.VersionMaxLength
+        ? AppErrorFactory.Validation(
+            $"Set '{options.SetName}': MigrationOptions.Version '{options.Version}' is {options.Version.Length} characters; the history column holds {MigrationConstants.VersionMaxLength}. Nothing ran.")
+        : null;
 
     /// <summary>Splits pending migrations into commit units: transactional batches and single no-transaction scripts.</summary>
     /// <param name="pending">The pending migrations, ordered by ordinal.</param>

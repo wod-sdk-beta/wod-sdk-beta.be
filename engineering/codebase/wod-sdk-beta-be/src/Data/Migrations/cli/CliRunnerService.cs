@@ -16,27 +16,19 @@ namespace WoD.Sdk.Beta.Be.Data.Migrations.Cli;
 
 /// <summary>Resolves the tool's connection and sets, builds the provider each migrate verb runs over, and carries the authoring verbs.</summary>
 /// <remarks>
-///   - connection resolves flag → <c>WOD_MIGRATE_DB_CONNECTION</c> → localhost default
+///   - connection resolves flag → <c>WOD_MIGRATE_DB_CONNECTION</c> → the localhost default, only for a local run (<c>--local</c> or <c>WOD_MIGRATE_LOCAL=1</c>); see <see cref="ResolveConnection"/>
 ///   - sets resolve <c>--sets</c> → <c>WOD_MIGRATE_SETS</c> → one set from <c>--sql-dir</c> → <c>WOD_MIGRATE_SQL_DIR</c> → auto-discovered default
 ///   - the migrate verbs' bodies live in the shared tree; <see cref="Open"/> hands it one provider per invocation
 /// </remarks>
-internal sealed partial class CliRunnerService(IMigrationsPathBroker pathBroker)
+/// <param name="pathBroker">Locates the migrations directory when none is given.</param>
+/// <param name="environment">Reads a process environment variable, or null when it is unset; the tool passes the process environment, a test passes its own.</param>
+internal sealed partial class CliRunnerService(IMigrationsPathBroker pathBroker, Func<string, string?> environment)
 {
-    private const string DefaultConnection =
-        "Host=localhost;Port=5432;Database=postgres;Username=postgres;Password=postgres";
-
-    /// <summary>Resolves the connection string from the flag, the environment, then the localhost default.</summary>
-    /// <param name="connectionFlag">The value of the global <c>--connection</c> option, or null when absent.</param>
-    public string ResolveConnection(string? connectionFlag) =>
-        connectionFlag
-        ?? Environment.GetEnvironmentVariable("WOD_MIGRATE_DB_CONNECTION")
-        ?? DefaultConnection;
-
     /// <summary>Resolves the migrations directory from the flag, the environment, then the auto-discovered default.</summary>
     /// <param name="sqlDirFlag">The value of the global <c>--sql-dir</c> option, or null when absent.</param>
     /// <returns>The directory, or a <c>FileNotFound</c> failure when auto-discovery finds no migrations folder — pass <c>--sql-dir</c>.</returns>
     public Result<string> ResolveSqlDir(string? sqlDirFlag) =>
-        (sqlDirFlag ?? Environment.GetEnvironmentVariable("WOD_MIGRATE_SQL_DIR")) is { } explicitDir
+        (sqlDirFlag ?? environment("WOD_MIGRATE_SQL_DIR")) is { } explicitDir
             ? Result<string>.Ok(explicitDir)
             : pathBroker.Locate();
 
@@ -51,7 +43,7 @@ internal sealed partial class CliRunnerService(IMigrationsPathBroker pathBroker)
                 $"--set '{picked}' must be 'default' or a lowercase identifier (a-z first, then a-z, 0-9 and _)."));
         }
 
-        var setsFile = target.SetsFile ?? Environment.GetEnvironmentVariable("WOD_MIGRATE_SETS");
+        var setsFile = target.SetsFile ?? environment("WOD_MIGRATE_SETS");
         if (setsFile is null)
         {
             if (ResolveSqlDir(target.SqlDir).IsFailure(out var missing, out var sqlDir))
@@ -79,12 +71,11 @@ internal sealed partial class CliRunnerService(IMigrationsPathBroker pathBroker)
     }
 
     /// <summary>Builds the provider one migrate verb runs over: the data source, the connection factory and one registration per set.</summary>
-    /// <param name="connection">The global connection flag, resolved against the environment and the default.</param>
+    /// <param name="connectionString">The connection string <see cref="ResolveConnection"/> resolved.</param>
     /// <param name="sets">The sets to register, in run order.</param>
     /// <returns>The scope; disposing it disposes the provider and the data source.</returns>
-    public IMigrateCommandScope Open(string? connection, IReadOnlyList<CliMigrationSet> sets)
+    public static IMigrateCommandScope Open(string connectionString, IReadOnlyList<CliMigrationSet> sets)
     {
-        var connectionString = ResolveConnection(connection);
         var dataSource = new NpgsqlDataSourceBuilder(connectionString).Build();
         return new CliMigrateCommandScope(BuildProvider(dataSource, sets), dataSource, connectionString);
     }
@@ -214,7 +205,7 @@ internal sealed partial class CliRunnerService(IMigrationsPathBroker pathBroker)
     private bool TryResolveAuthoringDir(CliTarget target, out string root)
     {
         root = "";
-        if (target.SetsFile is null && Environment.GetEnvironmentVariable("WOD_MIGRATE_SETS") is null)
+        if (target.SetsFile is null && environment("WOD_MIGRATE_SETS") is null)
         {
             if (ResolveSqlDir(target.SqlDir).IsFailure(out var missing, out var sqlDir))
             {

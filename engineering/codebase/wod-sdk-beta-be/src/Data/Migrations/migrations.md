@@ -129,6 +129,13 @@ services.AddDatabaseBespokeMigrationSet("identity", typeof(IdentityModule).Assem
 
 ---
 
+## Locks, boot creation and CLI defaults
+
+- A failed advisory unlock discards the connection (`IMigrationDialect.DiscardConnection`), so the session lock ends with the physical connection; see `Bespoke/bespoke.md` §Advisory lock.
+- Boot `CREATE DATABASE` quotes the name and treats a racing peer's create as done: a peer that loses while the winner is still creating gets `23505` on `pg_database_datname_index`, one that loses after it committed gets `42P04`; any other error surfaces.
+- `appliedBy` over 60 characters and a `MigrationOptions.Version` over 20 are refused before any script runs; `baseline` refuses the version too, before it writes.
+- `wod-migrate` needs `--connection` or `WOD_MIGRATE_DB_CONNECTION`; the localhost default is for `--local` / `WOD_MIGRATE_LOCAL=1` runs only.
+
 ## See also
 
 - `./Ef/` — EF Core code-first runner (`AddEfMigrationsRunner<TContext>`, `Database.MigrateAsync`).

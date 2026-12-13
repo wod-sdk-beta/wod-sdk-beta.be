@@ -205,6 +205,8 @@ services.AddDatabaseBespokeMigrationSet("scfd", typeof(ScfdModule).Assembly, opt
 - Apply refuses a pending ordinal below the applied level outside a local run, so its author renumbers it above the level; `MigrationOptions.LocalRun` (null: `Development` from configuration `environment`, `DOTNET_ENVIRONMENT` or `ASPNETCORE_ENVIRONMENT`, without `DEPLOY_ENVIRONMENT`) lets a local run apply it in place.
 - `MigrateBespokeOnStartupAsync(o => o.ApplyWhenDeployed = true)` applies on a deployed host too, and logs event `3014` as a warning at every such boot: a stopgap until the deploy runs its migrate step.
 - `MigrateBespokeForDeployAsync(appliedBy = "deploy")` (`Data/`) creates the database, then applies every set; it returns the `Result`. The migrate command tree replaces it in images; it stays for hosts not yet on the tree.
+- Boot creation (`EnsureDatabaseExistsAsync`) quotes the name as an identifier (each `"` doubled) and counts a racing peer's create as done: the peer that loses while the winner is still creating gets `23505` (`unique_violation`) on `pg_database_datname_index`, the one that loses after the winner committed gets `42P04` (`duplicate_database`), and both count as created. Any other error (no `CREATEDB` right, a bad name) surfaces.
+- `ApplyAsync` and `SeedAsync` refuse an `appliedBy` over 60 characters, and `ApplyAsync` and `BaselineToAsync` a `MigrationOptions.Version` over 20, with a `Validation` failure before the first script (before any row, for a baseline). A bare script commits on its own, so a record that failed afterwards would leave it applied yet unrecorded. Widening the columns stays in the backlog.
 - Each set's database is the migrate key's when a migrate run turned it on, else the `DatabaseSettings` keyed by its name, else the host's, created once per connection string through the set's own dialect; a host with named sets only (a module's own service) needs no default set. A set with none connects as registered and creates nothing.
 - The engine helpers (`ApplyMigrationSetsAsync`, `VerifyMigrationLevelsOnStartupAsync`) create no database; the `Data/` helpers and `wod-migrate apply` do.
 - `ApplyMigrationSetsAsync` (so the deploy and the local-boot helpers) runs `IMigrationEngine.ApplyAsync`, the orchestration of `wod-migrate apply`: the same all-set preflight refuses before any set runs a script on an unreadable source, an unmet dependency (missing, or below the level it names), a missing extension, an owner conflict, drift, an orphan below the level (unless `AllowOrphanedHistory`) or an incompatible ahead. A pending migration below the applied level, a lock held by another migrator and a failing script are not preflighted: they surface at the set that meets them, after the sets before it applied. A malformed source maps to `Validation`, any other refusal to `Conflict`, a busy lock to `DbTimeout` with the busy metadata key, a failed script to `Unexpected`; each message names its set.
@@ -256,6 +258,7 @@ wod-migrate baseline --sets migration-sets.json --set identity --to 14 --confirm
 - `--sets` (or `WOD_MIGRATE_SETS`) excludes `--sql-dir`, `--schema`, `--schema-owner` and `--owner-instance`; every manifest set registers, and `--set` picks the sets a verb runs. A guarded verb, `new` and `promote` need exactly one set.
 - Without `--sets`, a verb runs one set read from `--sql-dir`, named by `--set` (else `default`).
 - `apply` records `applied_by = cli`; the tool creates the database first, except on a dry run.
+- The connection resolves `--connection`, then `WOD_MIGRATE_DB_CONNECTION`; with neither the verb is refused (exit `1`) and the message names the variable. The `localhost` `postgres/postgres` default needs `--local` or `WOD_MIGRATE_LOCAL=1`, so a deploy box never lands on a local database by silence. Prefer the variable: `--connection` puts the password on argv, where `ps` shows it. Every migrate verb opens a connection first, `sets` included.
 - The CLI connects through Npgsql only, so a SQLite host applies its sets in process.
 - *Breaking (2026-10-28):* `status` and `verify` are gone (`check`, `plan`, `repair`); `--i-understand-this-is` and `--force` became `--confirm`; `rollback` needs `--to`; human output moved to stderr, stdout ends in the `migrate-result` line; `check` exits `0` on a compatible ahead.
 
@@ -625,11 +628,11 @@ The shipped PostgreSQL DDL (`PostgresMigrationDialect.EnsureHistoryTableAsync`):
 ```sql
 CREATE TABLE IF NOT EXISTS "public"."migration_history" (
     ordinal         integer      NOT NULL,
-    version         varchar(20)  NOT NULL,
+    version         varchar(20)  NOT NULL,   -- `MigrationConstants.VersionMaxLength`
     name            varchar(120) NOT NULL,
     checksum        char(64)     NOT NULL,   -- normalized SHA-256 of Apply.sql, lowercase hex
     applied_at      timestamptz  NOT NULL,   -- set by code in RecordAsync (see note), not DB default
-    applied_by      varchar(60)  NOT NULL,   -- free host stamp: startup, deploy, cli, baseline, dry-run
+    applied_by      varchar(60)  NOT NULL,   -- free host stamp: startup, deploy, cli, baseline, dry-run; at most `MigrationConstants.AppliedByMaxLength` (60) characters
     execution_ms    bigint       NOT NULL,
     kind            varchar(10)  NULL,       -- expand | contract; null on a row recorded before kinds
     contract_since  varchar(20)  NULL,       -- a contract's since=vX.Y
@@ -682,7 +685,7 @@ finally:
 
 | Rule | Detail |
 |---|---|
-| **Advisory lock (primary)** | `pg_advisory_lock(CanonicalAdvisoryLockId)` around the **whole** loop → all hosts of one DB serialize. **Session-scoped:** released in `finally` AND auto-released by Postgres if the connection/process dies (the backend's session ends), so a killed process does **not** leak the lock — the OS-level TCP close ends the session. (`pg_advisory_xact_lock` was considered; it auto-releases at tx end, but the loop spans several batch and bare-file units, so a session lock is the right scope.) |
+| **Advisory lock (primary)** | `pg_advisory_lock(CanonicalAdvisoryLockId)` around the **whole** loop → all hosts of one DB serialize. **Session-scoped:** released in `finally` AND auto-released by Postgres if the connection/process dies (the backend's session ends), so a killed process does **not** leak the lock — the OS-level TCP close ends the session. (`pg_advisory_xact_lock` was considered; it auto-releases at tx end, but the loop spans several batch and bare-file units, so a session lock is the right scope.) **A failed unlock** logs event `3027` and calls `IMigrationDialect.DiscardConnection`: the Postgres dialect clears the pool, ends the backend with `pg_terminate_backend` and closes, so the session lock dies with the physical connection instead of riding an idle pooled one. |
 | **Ordinal PK (secondary)** | Only reachable if the lock is bypassed/misconfigured; the duplicate insert fails, the file's tx rolls back, state is re-read. Not the primary mechanism. |
 | **Transactional DDL** | The batch transaction wraps every transactional file's DDL and history row; a failed file leaves zero partial schema from its batch (`PerMigration` scope narrows this to the file). |
 | **`-- @no-transaction`** | Leading-header directive in `Apply.sql`. Runner parses and executes each statement sequentially outside a transaction, then records in a standalone statement. For `CREATE INDEX CONCURRENTLY`, `VACUUM`, etc. that forbid a transaction block. |
@@ -870,7 +873,7 @@ Highest precedence wins. Fail fast with the full searched-list on miss. **The re
 | # | Source | Sets | Secret handling |
 |---|---|---|---|
 | 1 | CLI flags: `--sql-dir`, `--connection` | dir + conn (one-offs) | Plaintext `--connection` lands in shell history / `ps`. Prefer `--connection-env NAME` (read conn from env var `NAME`) or `--connection-stdin`. |
-| 2 | `WOD_MIGRATE_SQL_DIR`, `WOD_MIGRATE_CONNECTION` env vars | dir + conn | Preferred for secrets. |
+| 2 | `WOD_MIGRATE_SQL_DIR`, `WOD_MIGRATE_DB_CONNECTION` env vars | dir + conn | Preferred for secrets. |
 | 3 | `migrations.json` (repo root or nearest parent) — `${ENV}` interpolation | dir + conn template | Commit the template only; an **unset `${VAR}` is a hard fail**, never a silent empty password. |
 | 4 | `appsettings.Development.json` → `ConnectionStrings:DefaultConnection` | conn **template only** | This file is routinely committed — treat it as a **non-secret template**. Real secrets must come from env / `*.local.json`. |
 | 5 | CWD convention — scan cwd + ≤5 parents for `.csproj`, infer `<repo>/SqlFiles/Migrations` | dir | Default for the **canonical product layout only**; overridable. Not a universal hardcoded path. |

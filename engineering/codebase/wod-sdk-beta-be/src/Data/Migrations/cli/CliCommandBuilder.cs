@@ -12,15 +12,23 @@ namespace WoD.Sdk.Beta.Be.Data.Migrations.Cli;
 /// </remarks>
 /// <param name="output">Standard output: the JSON report and the result line.</param>
 /// <param name="error">Standard error: the human report.</param>
-internal sealed class CliCommandBuilder(TextWriter output, TextWriter error)
+/// <param name="environment">Reads a process environment variable, or null when it is unset; null reads the process environment.</param>
+internal sealed class CliCommandBuilder(TextWriter output, TextWriter error, Func<string, string?>? environment = null)
 {
+    private readonly Func<string, string?> _environment = environment ?? (name => Environment.GetEnvironmentVariable(name));
+
     /// <summary>Builds the root command and the migrate tree's builder, whose <see cref="MigrateCommandBuilder.InvokeAsync"/> runs a parse.</summary>
     public (RootCommand Root, MigrateCommandBuilder Tree) Build()
     {
         var options = new GlobalOptions(
             new Option<string?>("--connection")
             {
-                Description = "Postgres connection (else WOD_MIGRATE_DB_CONNECTION, else localhost/postgres).",
+                Description = "Postgres connection (else WOD_MIGRATE_DB_CONNECTION; prefer the variable, --connection puts the password on argv). Neither: refused unless --local.",
+                Recursive = true,
+            },
+            new Option<bool>("--local")
+            {
+                Description = "Local development run: with no connection given, use the localhost postgres/postgres default (else WOD_MIGRATE_LOCAL=1).",
                 Recursive = true,
             },
             new Option<string?>("--sql-dir")
@@ -49,8 +57,8 @@ internal sealed class CliCommandBuilder(TextWriter output, TextWriter error)
                 Recursive = true,
             });
 
-        var runner = new CliRunnerService(new MigrationsPathBroker());
-        var tree = new MigrateCommandBuilder(new CliMigrateCommandHost(runner, options.Read), output, error);
+        var runner = new CliRunnerService(new MigrationsPathBroker(), _environment);
+        var tree = new MigrateCommandBuilder(new CliMigrateCommandHost(runner, options.Read, _environment), output, error);
         var root = new RootCommand("wod-migrate — the migrate verb tree over a manifest of sets, plus the authoring verbs new and promote.");
         foreach (var option in options.All)
             root.Options.Add(option);
@@ -94,23 +102,24 @@ internal sealed class CliCommandBuilder(TextWriter output, TextWriter error)
 
     /// <summary>Holds the recursive global options and reads them into a <see cref="CliTarget"/>.</summary>
     /// <param name="Connection">The <c>--connection</c> option.</param>
+    /// <param name="Local">The <c>--local</c> option.</param>
     /// <param name="SqlDir">The <c>--sql-dir</c> option.</param>
     /// <param name="SetsFile">The <c>--sets</c> option.</param>
     /// <param name="Schema">The <c>--schema</c> option.</param>
     /// <param name="SchemaOwner">The <c>--schema-owner</c> option.</param>
     /// <param name="OwnerInstance">The <c>--owner-instance</c> option.</param>
     private sealed record GlobalOptions(
-        Option<string?> Connection, Option<string?> SqlDir, Option<string?> SetsFile,
+        Option<string?> Connection, Option<bool> Local, Option<string?> SqlDir, Option<string?> SetsFile,
         Option<string?> Schema, Option<string?> SchemaOwner, Option<string?> OwnerInstance)
     {
         /// <summary>Gets every global option, in help order.</summary>
-        public IEnumerable<Option> All => [Connection, SqlDir, SetsFile, Schema, SchemaOwner, OwnerInstance];
+        public IEnumerable<Option> All => [Connection, Local, SqlDir, SetsFile, Schema, SchemaOwner, OwnerInstance];
 
         /// <summary>Reads the global options a verb was invoked with.</summary>
         /// <param name="parseResult">The parse result of the invocation.</param>
         /// <param name="set">The tree's <c>--set</c> value.</param>
         public CliTarget Read(ParseResult parseResult, string? set) => new(
             parseResult.GetValue(Connection), parseResult.GetValue(SqlDir), parseResult.GetValue(SetsFile),
-            set, parseResult.GetValue(Schema), parseResult.GetValue(SchemaOwner), parseResult.GetValue(OwnerInstance));
+            set, parseResult.GetValue(Schema), parseResult.GetValue(SchemaOwner), parseResult.GetValue(OwnerInstance), parseResult.GetValue(Local));
     }
 }

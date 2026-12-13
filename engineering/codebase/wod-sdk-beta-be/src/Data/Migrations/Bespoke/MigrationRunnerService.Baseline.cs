@@ -18,6 +18,10 @@ public sealed partial class MigrationRunnerService
                 $"Set '{options.SetName}' has no migration {through:D3} in its source; a baseline stops at a source migration."));
         }
 
+        // Every baseline row carries the options' version, so an over-long one is refused before any write instead of failing the insert (22001).
+        if (CheckVersion() is { } overlongVersion)
+            return Result<MigrationOperationReport>.Fail(overlongVersion);
+
         var adopted = source.Where(m => throughOrdinal is not { } last || m.Ordinal <= last).ToList();
 
         return await RunLockedAsync(

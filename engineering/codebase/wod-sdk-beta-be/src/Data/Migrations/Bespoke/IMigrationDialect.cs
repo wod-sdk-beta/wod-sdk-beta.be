@@ -28,6 +28,11 @@ public interface IMigrationDialect
     /// <param name="ct">Token to cancel the operation.</param>
     Task ReleaseLockAsync(DbConnection connection, MigrationLockKey key, CancellationToken ct = default);
 
+    /// <summary>Discards a connection whose session may still hold an advisory lock, so the lock ends with the physical connection instead of riding it back into a pool.</summary>
+    /// <remarks>Called when <see cref="ReleaseLockAsync"/> fails. The default closes the connection; a pooling provider also drops it from its pool.</remarks>
+    /// <param name="connection">The connection that held the lock.</param>
+    void DiscardConnection(DbConnection connection) => connection.Close();
+
     /// <summary>Creates the migration-history table if it does not exist, and adds the columns a table from an older SDK lacks.</summary>
     /// <param name="connection">The open connection to run the DDL on.</param>
     /// <param name="transaction">The enclosing transaction, such as a dry run's, or null to run bare.</param>

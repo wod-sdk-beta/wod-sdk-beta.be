@@ -13,8 +13,9 @@ namespace WoD.Sdk.Beta.Be.Data.Migrations.Cli;
 /// <param name="Schema">The <c>--schema</c> value, or null.</param>
 /// <param name="SchemaOwner">The <c>--schema-owner</c> value, or null.</param>
 /// <param name="OwnerInstance">The <c>--owner-instance</c> value, or null.</param>
+/// <param name="Local">Whether <c>--local</c> was passed: the localhost default connection is allowed.</param>
 internal sealed record CliTarget(
-    string? Connection, string? SqlDir, string? SetsFile, string? Set, string? Schema, string? SchemaOwner, string? OwnerInstance = null);
+    string? Connection, string? SqlDir, string? SetsFile, string? Set, string? Schema, string? SchemaOwner, string? OwnerInstance = null, bool Local = false);
 
 /// <summary>Describes one migration set the CLI registers: its source, schema, owner and owner instance.</summary>
 /// <param name="Name">The set name; <see cref="MigrationConstants.DefaultSetName"/> is the product's own set.</param>

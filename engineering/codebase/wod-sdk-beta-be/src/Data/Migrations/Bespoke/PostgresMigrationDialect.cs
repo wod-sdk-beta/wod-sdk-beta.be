@@ -13,6 +13,9 @@ public sealed class PostgresMigrationDialect : IMigrationDialect
     /// <summary>The SQLSTATE PostgreSQL raises when <c>lock_timeout</c> expires: <c>lock_not_available</c>.</summary>
     private const string LockNotAvailable = "55P03";
 
+    /// <summary>The unique index a concurrent <c>CREATE DATABASE</c> of one name violates while the winner is still creating.</summary>
+    private const string DatabaseNameIndex = "pg_database_datname_index";
+
     /// <summary>The longest query text a lock holder reports.</summary>
     private const int QueryPreviewLength = 200;
 
@@ -38,10 +41,63 @@ public sealed class PostgresMigrationDialect : IMigrationDialect
         if (await check.ExecuteScalarAsync(ct) is not null)
             return false;
 
-        // CREATE DATABASE cannot be parameterized; the name comes from config, not user input.
-        await using var create = new NpgsqlCommand($"CREATE DATABASE \"{databaseName}\"", connection);
-        await create.ExecuteNonQueryAsync(ct);
+        return await CreateDatabaseAsync(connection, databaseName, ct);
+    }
+
+    /// <summary>Creates a database through a maintenance connection; a database a racing peer created first counts as created.</summary>
+    /// <remarks>
+    ///   - <c>CREATE DATABASE</c> cannot be parameterized, so the name is quoted as an identifier, each <c>"</c> doubled
+    ///   - a booting peer passes the existence check too and loses the create; the database exists, which is all the boot needs
+    ///   - a peer that loses while the winner is still creating gets <c>23505</c> (<c>unique_violation</c>) on <c>pg_database_datname_index</c>; one that loses after the winner committed gets <c>42P04</c> (<c>duplicate_database</c>); both count as created
+    ///   - any other error (no <c>CREATEDB</c> right, a bad name) is not a duplicate and surfaces
+    /// </remarks>
+    /// <param name="connection">The open maintenance connection.</param>
+    /// <param name="databaseName">The database to create.</param>
+    /// <param name="ct">Token to cancel the operation.</param>
+    internal static async Task<bool> CreateDatabaseAsync(NpgsqlConnection connection, string databaseName, CancellationToken ct)
+    {
+        await using var create = new NpgsqlCommand($"CREATE DATABASE {Quote(databaseName)}", connection);
+        try
+        {
+            await create.ExecuteNonQueryAsync(ct);
+        }
+        catch (PostgresException exists) when (CreatedByAPeer(exists))
+        {
+            // A peer created it between the check and the create; the database is there, so the boot goes on.
+        }
+
         return true;
+    }
+
+    /// <summary>Returns whether a create failed only because a racing peer created the same database.</summary>
+    /// <param name="error">The error the create raised.</param>
+    private static bool CreatedByAPeer(PostgresException error) =>
+        error.SqlState == PostgresErrorCodes.DuplicateDatabase
+        || (error.SqlState == PostgresErrorCodes.UniqueViolation && error.ConstraintName == DatabaseNameIndex);
+
+    /// <inheritdoc />
+    /// <remarks>
+    ///   - clears the connection's pool, then ends the backend with <c>pg_terminate_backend</c> so the session lock dies at once: a plain close returns the session to the pool, where it keeps the lock until the pool reuses or prunes it
+    ///   - the terminate command fails as the session ends, which is expected
+    /// </remarks>
+    public void DiscardConnection(DbConnection connection)
+    {
+        if (connection is NpgsqlConnection npgsql)
+        {
+            NpgsqlConnection.ClearPool(npgsql);
+            try
+            {
+                using var end = npgsql.CreateCommand();
+                end.CommandText = "SELECT pg_terminate_backend(pg_backend_pid())";
+                end.ExecuteNonQuery();
+            }
+            catch (NpgsqlException)
+            {
+                // The session ended under the command, which is the point.
+            }
+        }
+
+        connection.Close();
     }
 
     /// <inheritdoc />
@@ -72,11 +128,11 @@ public sealed class PostgresMigrationDialect : IMigrationDialect
         var sql = $"""
             CREATE TABLE IF NOT EXISTS {table} (
                 ordinal         integer      NOT NULL,
-                version         varchar(20)  NOT NULL,
+                version         varchar({MigrationConstants.VersionMaxLength})  NOT NULL,
                 name            varchar(120) NOT NULL,
                 checksum        char(64)     NOT NULL,
                 applied_at      timestamptz  NOT NULL,
-                applied_by      varchar(60)  NOT NULL,
+                applied_by      varchar({MigrationConstants.AppliedByMaxLength})  NOT NULL,
                 execution_ms    bigint       NOT NULL,
                 kind            varchar(10)  NULL,
                 contract_since  varchar(20)  NULL,
@@ -129,7 +185,7 @@ public sealed class PostgresMigrationDialect : IMigrationDialect
                 checksum    char(64)     NOT NULL,
                 mode        varchar(10)  NOT NULL,
                 applied_at  timestamptz  NOT NULL,
-                applied_by  varchar(60)  NOT NULL,
+                applied_by  varchar({MigrationConstants.AppliedByMaxLength})  NOT NULL,
                 CONSTRAINT pk_{tableName} PRIMARY KEY (name)
             );
             """;
