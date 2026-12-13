@@ -3,13 +3,15 @@ using System.IO.Compression;
 using System.Net;
 using MaxMind.Db;
 using Microsoft.Extensions.Logging;
+using WoD.Sdk.Beta.Be.Geo.IpLocation.Brokers;
 
 namespace WoD.Sdk.Beta.Be.Geo.IpLocation.Services;
 
 /// <summary>Downloads the monthly DB-IP Lite release and swaps it in only after it opens as a valid database.</summary>
 /// <remarks>
 ///   - the current month is tried first; before it is published, the previous month fills the gap
-///   - a failed download keeps the existing file; a partial file never replaces it
+///   - a failed or timed-out download keeps the existing file; a partial file never replaces it
+///   - a new file is announced to the reader right after the swap, so lookups move to it without waiting for the reader's own check
 /// </remarks>
 public sealed partial class DbIpLiteDownloadService
 {
@@ -17,17 +19,20 @@ public sealed partial class DbIpLiteDownloadService
     private readonly DbIpLiteOptions _options;
     private readonly TimeProvider _clock;
     private readonly ILogger<DbIpLiteDownloadService> _logger;
+    private readonly IIpLocationReloader? _reloader;
 
     /// <summary>Creates the service over the configured directory and release source.</summary>
     /// <param name="clients">The factory that supplies the download client.</param>
-    /// <param name="options">The directory, edition and download limits.</param>
+    /// <param name="options">The directory, edition, download limits and timeout.</param>
     /// <param name="clock">The clock that selects the release month.</param>
     /// <param name="logger">The logger for refresh outcomes.</param>
+    /// <param name="reloader">The reader to signal after a new file replaces the old one; null leaves it to the reader's own check.</param>
     public DbIpLiteDownloadService(
         IHttpClientFactory clients,
         DbIpLiteOptions options,
         TimeProvider clock,
-        ILogger<DbIpLiteDownloadService> logger)
+        ILogger<DbIpLiteDownloadService> logger,
+        IIpLocationReloader? reloader = null)
     {
         ArgumentNullException.ThrowIfNull(clients);
         ArgumentNullException.ThrowIfNull(options);
@@ -37,6 +42,7 @@ public sealed partial class DbIpLiteDownloadService
         _options = options;
         _clock = clock;
         _logger = logger;
+        _reloader = reloader;
     }
 
     /// <summary>Gets the database file this service maintains.</summary>
@@ -44,7 +50,8 @@ public sealed partial class DbIpLiteDownloadService
 
     /// <summary>Downloads the newest release unless the local copy already holds the current month.</summary>
     /// <param name="cancellationToken">Cancels the download; the existing file is kept.</param>
-    /// <returns><see langword="true"/> when a newer database replaced the local file.</returns>
+    /// <returns><see langword="true"/> when a newer database replaced the local file; <see langword="false"/> when none did, including a download that failed or exceeded <see cref="DbIpLiteOptions.DownloadTimeout"/>.</returns>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
     public async Task<bool> RefreshAsync(CancellationToken cancellationToken)
     {
         DateTimeOffset now = _clock.GetUtcNow();
@@ -85,11 +92,14 @@ public sealed partial class DbIpLiteDownloadService
     private async Task<bool?> TryDownloadAsync(Uri uri, CancellationToken cancellationToken)
     {
         string temporary = DatabasePath + ".download";
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(_options.DownloadTimeout);
+        CancellationToken token = deadline.Token;
         try
         {
             using HttpClient client = _clients.CreateClient(IpLocationConstants.DbIpLiteHttpClientName);
             using HttpResponseMessage response = await client
-                .GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+                .GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, token)
                 .ConfigureAwait(false);
             if (response.StatusCode == HttpStatusCode.NotFound)
             {
@@ -97,7 +107,7 @@ public sealed partial class DbIpLiteDownloadService
             }
 
             response.EnsureSuccessStatusCode();
-            Stream body = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+            Stream body = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
             await using (body.ConfigureAwait(false))
             {
                 var decompressed = new GZipStream(body, CompressionMode.Decompress);
@@ -106,7 +116,7 @@ public sealed partial class DbIpLiteDownloadService
                     var file = File.Create(temporary);
                     await using (file.ConfigureAwait(false))
                     {
-                        await CopyBoundedAsync(decompressed, file, _options.MaxDatabaseBytes, cancellationToken).ConfigureAwait(false);
+                        await CopyBoundedAsync(decompressed, file, _options.MaxDatabaseBytes, token).ConfigureAwait(false);
                     }
                 }
             }
@@ -117,7 +127,14 @@ public sealed partial class DbIpLiteDownloadService
             }
 
             File.Move(temporary, DatabasePath, overwrite: true);
+            _reloader?.Reload();
             return true;
+        }
+        catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            // Only the deadline or the named client's timeout fired: the host is not stopping, so this attempt ends as a failed refresh.
+            LogRefreshTimedOut(exception, uri, _options.DownloadTimeout);
+            return false;
         }
         catch (Exception exception) when (exception is HttpRequestException or IOException or InvalidDataException
             or InvalidDatabaseException or UnauthorizedAccessException)
@@ -173,6 +190,9 @@ public sealed partial class DbIpLiteDownloadService
 
     [LoggerMessage(EventId = 7106, Level = LogLevel.Warning, Message = "DB-IP Lite refresh from {Uri} failed; the existing database stays active")]
     private partial void LogRefreshFailed(Exception exception, Uri uri);
+
+    [LoggerMessage(EventId = 7111, Level = LogLevel.Warning, Message = "DB-IP Lite refresh from {Uri} did not finish within {Timeout}; the existing database stays active")]
+    private partial void LogRefreshTimedOut(Exception exception, Uri uri, TimeSpan timeout);
 
     [LoggerMessage(EventId = 7107, Level = LogLevel.Warning, Message = "No DB-IP Lite {Edition} release is published for this or the previous month")]
     private partial void LogNoRelease(DbIpLiteEdition edition);

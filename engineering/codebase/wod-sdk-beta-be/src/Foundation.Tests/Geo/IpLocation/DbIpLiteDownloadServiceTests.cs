@@ -4,6 +4,7 @@ using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using WoD.Sdk.Beta.Be.Geo.IpLocation;
 using WoD.Sdk.Beta.Be.Geo.IpLocation.BackgroundServices;
+using WoD.Sdk.Beta.Be.Geo.IpLocation.Brokers;
 using WoD.Sdk.Beta.Be.Geo.IpLocation.Services;
 using Xunit;
 
@@ -62,6 +63,38 @@ public sealed class DbIpLiteDownloadServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task RefreshSignalsTheReaderAfterTheSwapSoLookupsAnswerFromTheNewFile()
+    {
+        using var broker = CreateBroker();
+        var service = CreateService(reloader: broker);
+        Country(broker).Should().BeNull("no database is installed yet");
+
+        _releases["2026-09"] = () => Gzip(ValidDatabase("AU"));
+        (await service.RefreshAsync(CancellationToken.None)).Should().BeTrue();
+        Country(broker).Should().Be("AU", "the download service signalled the reload; no timer or lookup did");
+
+        _clock.Advance(TimeSpan.FromDays(40));
+        _releases["2026-11"] = () => Gzip(ValidDatabase("NZ"));
+        (await service.RefreshAsync(CancellationToken.None)).Should().BeTrue();
+        Country(broker).Should().Be("NZ");
+    }
+
+    [Fact]
+    public async Task RefreshDoesNotSignalTheReaderWhenTheNewReleaseIsInvalid()
+    {
+        using var broker = CreateBroker();
+        var service = CreateService(reloader: broker);
+        _releases["2026-09"] = () => Gzip(ValidDatabase("AU"));
+        (await service.RefreshAsync(CancellationToken.None)).Should().BeTrue();
+
+        _clock.Advance(TimeSpan.FromDays(40));
+        _releases["2026-11"] = () => Gzip([9, 9, 9, 9]);
+
+        (await service.RefreshAsync(CancellationToken.None)).Should().BeFalse();
+        Country(broker).Should().Be("AU");
+    }
+
+    [Fact]
     public async Task BackgroundRefresh_RequestsNothing_WhenDownloadIsDisabled()
     {
         _releases["2026-09"] = () => Gzip(ValidDatabase("AU"));
@@ -95,7 +128,14 @@ public sealed class DbIpLiteDownloadServiceTests : IDisposable
         }
     }
 
-    private DbIpLiteDownloadService CreateService(long maxBytes = 1024 * 1024) => new(
+    private MmdbIpLocationBroker CreateBroker() => new(
+        new MmdbIpLocationOptions { DatabasePath = Path.Combine(_directory, "dbip-country-lite.mmdb"), ReloadCheckInterval = TimeSpan.FromDays(30) },
+        _clock,
+        NullLogger<MmdbIpLocationBroker>.Instance);
+
+    private static string? Country(MmdbIpLocationBroker broker) => broker.Locate(IPAddress.Parse("1.2.3.4"))?.CountryCode;
+
+    private DbIpLiteDownloadService CreateService(long maxBytes = 1024 * 1024, IIpLocationReloader? reloader = null) => new(
         new SingleClientFactory(new ReleaseHandler(this)),
         new DbIpLiteOptions
         {
@@ -104,7 +144,8 @@ public sealed class DbIpLiteDownloadServiceTests : IDisposable
             MaxDatabaseBytes = maxBytes,
         },
         _clock,
-        NullLogger<DbIpLiteDownloadService>.Instance);
+        NullLogger<DbIpLiteDownloadService>.Instance,
+        reloader);
 
     private byte[] ValidDatabase(string countryCode)
     {

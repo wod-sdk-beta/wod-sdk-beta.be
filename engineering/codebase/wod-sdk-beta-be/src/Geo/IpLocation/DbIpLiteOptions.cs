@@ -19,6 +19,13 @@ public sealed record DbIpLiteOptions
     /// <summary>Gets or sets the largest decompressed database accepted. Defaults to 512 MiB.</summary>
     public long MaxDatabaseBytes { get; set; } = 512L * 1024 * 1024;
 
+    /// <summary>Gets or sets how long one download attempt may take before it is abandoned. Defaults to ten minutes.</summary>
+    /// <remarks>
+    ///   - applied to the named client <see cref="IpLocationConstants.DbIpLiteHttpClientName"/> and to the whole attempt, body included
+    ///   - a timeout keeps the installed database, logs a warning and retries at the next <see cref="RefreshInterval"/>; it never stops the host
+    /// </remarks>
+    public TimeSpan DownloadTimeout { get; set; } = TimeSpan.FromMinutes(10);
+
     /// <summary>Gets or sets whether the host downloads releases. Defaults to <see langword="true"/>.</summary>
     /// <remarks>Disable to serve only a file already in <see cref="DatabaseDirectory"/>, such as one a test or an image provides.</remarks>
     public bool EnableDownload { get; set; } = true;

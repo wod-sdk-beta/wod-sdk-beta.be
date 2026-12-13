@@ -5,7 +5,7 @@ using WoD.Sdk.Beta.Be.Geo.IpLocation.Services;
 namespace WoD.Sdk.Beta.Be.Geo.IpLocation.BackgroundServices;
 
 /// <summary>Runs the DB-IP Lite refresh at startup and then once per refresh interval.</summary>
-/// <remarks>A failed refresh is logged and retried at the next interval; it never stops the host.</remarks>
+/// <remarks>A failed, faulted or timed-out refresh is logged and retried at the next interval; it never stops the host.</remarks>
 public sealed partial class DbIpLiteDownloadBackgroundService : BackgroundService
 {
     private readonly DbIpLiteDownloadService _downloads;
@@ -64,6 +64,11 @@ public sealed partial class DbIpLiteDownloadBackgroundService : BackgroundServic
         {
             await _downloads.RefreshAsync(stoppingToken).ConfigureAwait(false);
         }
+        catch (OperationCanceledException exception) when (!stoppingToken.IsCancellationRequested)
+        {
+            // A timeout or a cancellation the host did not ask for ends this refresh only; the next interval retries.
+            LogRefreshCancelled(exception);
+        }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
             LogRefreshFaulted(exception);
@@ -72,6 +77,9 @@ public sealed partial class DbIpLiteDownloadBackgroundService : BackgroundServic
 
     [LoggerMessage(EventId = 7109, Level = LogLevel.Information, Message = "DB-IP Lite download disabled; serving the database provisioned in {Directory}")]
     private partial void LogDownloadDisabled(string directory);
+
+    [LoggerMessage(EventId = 7112, Level = LogLevel.Warning, Message = "DB-IP Lite refresh was cancelled or timed out without a host stop; retrying at the next interval")]
+    private partial void LogRefreshCancelled(Exception exception);
 
     [LoggerMessage(EventId = 7108, Level = LogLevel.Error, Message = "DB-IP Lite refresh faulted; retrying at the next interval")]
     private partial void LogRefreshFaulted(Exception exception);
