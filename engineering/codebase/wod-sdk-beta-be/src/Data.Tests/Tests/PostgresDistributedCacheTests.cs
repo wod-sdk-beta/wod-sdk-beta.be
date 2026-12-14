@@ -13,7 +13,7 @@ using WoD.Sdk.Beta.Be.Testing.Data.Migrations.Lint;
 
 namespace WoD.Sdk.Beta.Be.Data.Tests.Tests;
 
-/// <summary>The PostgreSQL distributed cache keeps SQL Server's cache semantics on real PostgreSQL 18, under a migration set its host applies.</summary>
+/// <summary>Verifies SQL Server cache semantics on PostgreSQL with host-applied migrations.</summary>
 /// <remarks>Each test owns a fresh schema in the shared container and drops it afterwards; time moves only through the fake clock.</remarks>
 [Collection(DataTestCollection.Name)]
 public sealed class PostgresDistributedCacheTests(DataTestDb testDb) : IAsyncLifetime

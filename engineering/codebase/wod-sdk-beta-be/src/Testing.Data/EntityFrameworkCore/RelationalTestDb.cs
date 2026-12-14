@@ -2,7 +2,6 @@ using System.Data.Common;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
-using Testcontainers.PostgreSql;
 using WoD.Sdk.Beta.Be.Data.Migrations.Bespoke;
 using WoD.Sdk.Beta.Be.Testing.Containers.Postgres;
 using Xunit;
@@ -109,7 +108,7 @@ public abstract class RelationalTestDb<TContext> : IAsyncLifetime, IAsyncDisposa
         }
         else
         {
-            _postgres ??= new PostgresFixture(new PostgreSqlBuilder().WithImage("postgres:18-alpine").Build());
+            _postgres ??= new PostgresFixture();
             await _postgres.StartAsync().ConfigureAwait(false);
             await CreateSchemaAsync().ConfigureAwait(false);
             await _postgres.InitializeRespawnerAsync().ConfigureAwait(false);

@@ -15,6 +15,7 @@ using Testcontainers.PostgreSql;
 using WoD.Sdk.Beta.Be.Caching.Postgres;
 using WoD.Sdk.Beta.Be.Data.Migrations.Bespoke;
 using WoD.Sdk.Beta.Be.Foundation.Results;
+using WoD.Sdk.Beta.Be.Testing.Containers.Postgres;
 using WoD.Sdk.Beta.Be.Testing.Data.Migrations;
 using WoD.Sdk.Beta.Be.Testing.Data.Migrations.Lint;
 using WoD.Sdk.Beta.Be.Web.DataProtection;
@@ -24,7 +25,7 @@ using Xunit;
 namespace WoD.Sdk.Beta.Be.Web.Tests.DataProtection;
 
 /// <summary>The PostgreSQL key store keeps one Data Protection ring for every provider on the database, under a migration set the host applies.</summary>
-/// <remarks>Each test owns a fresh schema in one shared PostgreSQL 18 container and drops it afterwards.</remarks>
+/// <remarks>Each test owns a fresh schema in one shared PostgreSQL container and drops it afterwards.</remarks>
 public sealed class PostgresDataProtectionKeysTests(PostgresDataProtectionKeysTests.KeyStoreDatabase database)
     : IClassFixture<PostgresDataProtectionKeysTests.KeyStoreDatabase>, IAsyncLifetime
 {
@@ -611,7 +612,7 @@ public sealed class PostgresDataProtectionKeysTests(PostgresDataProtectionKeysTe
     /// <summary>One PostgreSQL container for the class.</summary>
     public sealed class KeyStoreDatabase : IAsyncLifetime
     {
-        private readonly PostgreSqlContainer _container = new PostgreSqlBuilder().WithImage("postgres:18-alpine").Build();
+        private readonly PostgreSqlContainer _container = new PostgreSqlBuilder().WithImage(PostgresFixture.DefaultImage).Build();
 
         public string ConnectionString => _container.GetConnectionString();
 

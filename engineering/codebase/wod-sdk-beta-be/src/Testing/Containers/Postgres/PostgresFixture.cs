@@ -20,7 +20,7 @@ public sealed class PostgresFixture : ContainerFixtureBase<PostgreSqlContainer>
     private Respawner? _respawner;
 
     /// <summary>The PostgreSQL image the default constructor runs — the newest stable major.</summary>
-    public const string DefaultImage = "postgres:18-alpine";
+    public const string DefaultImage = "postgres:19-alpine";
 
     /// <summary>Default constructor — runs <see cref="DefaultImage"/>.</summary>
     public PostgresFixture() : this(new PostgreSqlBuilder().WithImage(DefaultImage).Build()) { }

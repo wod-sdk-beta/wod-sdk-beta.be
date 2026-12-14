@@ -6,7 +6,7 @@ namespace WoD.Sdk.Beta.Be.Messaging.Tests;
 /// <summary>One Postgres container holding the outbox, inbox, scheduled-message and dead-letter tables, shared by the tests of a class; each test starts from empty tables.</summary>
 public sealed class PostgresOutboxFixture : IAsyncLifetime
 {
-    private readonly PostgreSqlContainer _container = new PostgreSqlBuilder().WithImage("postgres:18-alpine").Build();
+    private readonly PostgreSqlContainer _container = new PostgreSqlBuilder().WithImage("postgres:19-alpine").Build();
 
     /// <summary>Gets the connection string of the container's database.</summary>
     public string ConnectionString => _container.GetConnectionString();
