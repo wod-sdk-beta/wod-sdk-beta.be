@@ -72,6 +72,46 @@ public sealed class EfRepositoryWriteGuardTests(DataTestDb testDb)
     }
 
     [Fact]
+    public async Task RejectedUpdateShouldNotLeakIntoTheNextWriteInTheSameScope()
+    {
+        await using var context = TestDb.NewContext();
+        var repository = NewRepository(context);
+        var first = NewWidget("before");
+        (await repository.CreateAsync(first)).IsSuccess.Should().BeTrue();
+
+        first.Name = "";
+        (await repository.UpdateAsync(first)).IsSuccess.Should().BeFalse();
+        (await repository.CreateAsync(NewWidget("second"))).IsSuccess.Should().BeTrue();
+
+        first.Name.Should().Be("before");
+        (await StoredNamesAsync()).Should().BeEquivalentTo("before", "second");
+        first.Name = "corrected";
+        (await repository.UpdateAsync(first)).IsSuccess.Should().BeTrue();
+        (await StoredNamesAsync()).Should().BeEquivalentTo("corrected", "second");
+    }
+
+    [Fact]
+    public async Task EagerWriteShouldLeaveUnrelatedChangesForTheirOwner()
+    {
+        await using var context = TestDb.NewContext();
+        var repository = NewRepository(context);
+        var first = NewWidget("before");
+        (await repository.CreateAsync(first)).IsSuccess.Should().BeTrue();
+        first.Name = "pending";
+        var second = NewWidget("second");
+
+        var write = () => repository.CreateAsync(second);
+        await write.Should().ThrowAsync<InvalidOperationException>().WithMessage("*pending*");
+        context.Entry(second).State.Should().Be(EntityState.Detached);
+        context.Entry(first).State.Should().Be(EntityState.Modified);
+        (await repository.CreateRangeAsync([])).IsSuccess.Should().BeTrue();
+        (await StoredNamesAsync()).Should().Equal("before");
+
+        (await repository.UpdateAsync(first)).IsSuccess.Should().BeTrue();
+        (await StoredNamesAsync()).Should().Equal("pending");
+    }
+
+    [Fact]
     public async Task CreateRangeAsyncShouldStoreEveryEntityWhenAllAreValid()
     {
         await using var context = TestDb.NewContext();

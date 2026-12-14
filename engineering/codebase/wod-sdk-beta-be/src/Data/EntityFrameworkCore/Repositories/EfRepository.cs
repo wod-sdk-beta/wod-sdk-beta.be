@@ -1,3 +1,4 @@
+using System.Collections;
 using Microsoft.EntityFrameworkCore;
 using WoD.Sdk.Beta.Be.Data.Abstractions;
 using WoD.Sdk.Beta.Be.Data.Extensions;
@@ -58,9 +59,10 @@ public class EfRepository<TEntity, TId> : IRepository<TEntity, TId>
     public virtual async Task<Result<TEntity>> CreateAsync(TEntity entity, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entity);
-        if (Validator.Validate(entity) is { } invalid)
+        if ((Validator.Validate(entity) ?? DetachedGraphError(entity)) is { } invalid)
             return Result<TEntity>.Fail(invalid);
 
+        EnsureNoOtherChanges();
         await Set.AddAsync(entity, cancellationToken).ConfigureAwait(false);
         await Context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         return Result<TEntity>.Ok(entity);
@@ -74,6 +76,15 @@ public class EfRepository<TEntity, TId> : IRepository<TEntity, TId>
         if (Validator.ValidateEach(batch) is { } invalid)
             return Result.Fail(invalid);
 
+        if (batch.Count == 0)
+            return Result.Ok();
+        for (var index = 0; index < batch.Count; index++)
+        {
+            if (DetachedGraphError(batch[index], $"[{index}].") is { } graphError)
+                return Result.Fail(graphError);
+        }
+
+        EnsureNoOtherChanges();
         await Set.AddRangeAsync(batch, cancellationToken).ConfigureAwait(false);
         await Context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         return Result.Ok();
@@ -83,12 +94,26 @@ public class EfRepository<TEntity, TId> : IRepository<TEntity, TId>
     public virtual async Task<Result> UpdateAsync(TEntity entity, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entity);
-        if (Validator.Validate(entity) is { } invalid)
-            return Result.Fail(invalid);
-
         var entry = Context.Entry(entity);
+        if (entry.State is EntityState.Added or EntityState.Deleted)
+            throw new InvalidOperationException("An update requires an existing row without a pending insert or deletion.");
+        if (Validator.Validate(entity) is { } invalid)
+        {
+            if (entry.State is EntityState.Modified or EntityState.Unchanged)
+            {
+                entry.CurrentValues.SetValues(entry.OriginalValues);
+                entry.State = EntityState.Unchanged;
+            }
+
+            return Result.Fail(invalid);
+        }
+
+        EnsureNoOtherChanges(entity);
         if (entry.State == EntityState.Detached)
         {
+            if (DetachedGraphError(entity) is { } graphError)
+                return Result.Fail(graphError);
+
             var tracked = Context.ChangeTracker
                 .Entries<TEntity>()
                 .FirstOrDefault(candidate =>
@@ -113,6 +138,9 @@ public class EfRepository<TEntity, TId> : IRepository<TEntity, TId>
     public virtual async Task<Result> DeleteAsync(TEntity entity, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entity);
+        if (DetachedGraphError(entity) is { } graphError)
+            return Result.Fail(graphError);
+        EnsureNoOtherChanges(entity);
         Set.Remove(entity);
         await Context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         return Result.Ok();
@@ -125,8 +153,45 @@ public class EfRepository<TEntity, TId> : IRepository<TEntity, TId>
         if (entity is null)
             return Result<bool>.Ok(false);
 
+        EnsureNoOtherChanges(entity);
         Set.Remove(entity);
         await Context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         return Result<bool>.Ok(true);
+    }
+
+    private void EnsureNoOtherChanges(TEntity? target = null)
+    {
+        foreach (var entry in Context.ChangeTracker.Entries())
+        {
+            if ((entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted)
+                && !ReferenceEquals(entry.Entity, target))
+            {
+                throw new InvalidOperationException(
+                    $"An eager repository write would also save a pending '{entry.Metadata.ClrType.Name}' change. Save it separately.");
+            }
+        }
+    }
+
+    private ValidationError? DetachedGraphError(TEntity entity, string prefix = "")
+    {
+        var entry = Context.Entry(entity);
+        if (entry.State != EntityState.Detached)
+            return null;
+
+        foreach (var navigation in entry.Navigations)
+        {
+            if (navigation.CurrentValue is not { } value
+                || (navigation.Metadata.IsCollection && !((IEnumerable)value).Cast<object>().Any()))
+                continue;
+
+            return ValidationError.From([new FieldError
+            {
+                Property = prefix + navigation.Metadata.Name,
+                Code = "RepositoryNavigation",
+                Message = "Supply foreign keys and write related entities through their own repositories.",
+            }]);
+        }
+
+        return null;
     }
 }

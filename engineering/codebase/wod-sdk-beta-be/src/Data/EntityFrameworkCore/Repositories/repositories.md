@@ -32,6 +32,12 @@ Entities must implement `IEntityWithId<TId>`. Reads honor global query filters (
 
 ## Write guard
 
+An eager write saves just the submitted rows. Supply foreign keys for related rows. A detached navigation
+graph fails validation before attachment. A separate pending change in the context blocks the write with
+an `InvalidOperationException` and remains available to its owner. Save that work first or use a separate
+context. A rejected tracked update restores the row's original scalar values so a later save cannot write
+the rejected edit. This does not clear the tracker.
+
 The repository takes the entity's `IValidator<TEntity>` (the SDK contract, not FluentValidation) and runs it first in `CreateAsync`, `CreateRangeAsync` and `UpdateAsync`. A failure comes back as a failed `Result` carrying the validator's `ValidationError`, and nothing is written; deletes run no validator.
 
 ```csharp

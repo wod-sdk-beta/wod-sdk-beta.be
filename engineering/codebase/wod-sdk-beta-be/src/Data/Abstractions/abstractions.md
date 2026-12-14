@@ -2,6 +2,10 @@
 
 > Entity contracts for persisted domain types. **Zero ORM deps** — reference from your Domain assembly without pulling EF Core.
 
+`ICreateRepository<TEntity>` exposes single and batch inserts. `IUpdateRepository<TEntity>` exposes a single
+update. A domain can combine these with `IReadRepository<TEntity, TId>` without exposing deletion.
+`IWriteRepository<TEntity, TId>` combines both write capabilities with deletion.
+
 ## Install
 
 ```

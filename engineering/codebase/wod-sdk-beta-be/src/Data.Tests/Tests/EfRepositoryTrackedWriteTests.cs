@@ -3,6 +3,8 @@ using Microsoft.EntityFrameworkCore;
 using WoD.Sdk.Beta.Be.Data.Abstractions;
 using WoD.Sdk.Beta.Be.Data.EntityFrameworkCore.Repositories;
 using WoD.Sdk.Beta.Be.Data.Tests.Harness;
+using WoD.Sdk.Beta.Be.Foundation.Results;
+using WoD.Sdk.Beta.Be.Foundation.Validation;
 
 namespace WoD.Sdk.Beta.Be.Data.Tests.Tests;
 
@@ -13,6 +15,8 @@ public sealed class EfRepositoryTrackedWriteTests
         public required Guid Id { get; init; }
         public required string Name { get; set; }
         public uint Version { get; set; }
+        public TrackedEntity? Parent { get; init; }
+        public ICollection<TrackedEntity> Children { get; } = [];
     }
 
     private sealed class TrackingContext : DbContext
@@ -40,6 +44,44 @@ public sealed class EfRepositoryTrackedWriteTests
             ChangeTracker.DetectChanges();
             return Task.FromResult(0);
         }
+    }
+
+    [Fact]
+    public async Task DetachedGraphShouldFailBeforeTrackingAnyRow()
+    {
+        await using var context = new TrackingContext();
+        var repository = new EfRepository<TrackedEntity, Guid>(context, TestValidators.Accepting<TrackedEntity>());
+        var valid = new TrackedEntity { Id = Guid.NewGuid(), Name = "valid" };
+        var invalid = new TrackedEntity { Id = Guid.NewGuid(), Name = "related", Parent = valid };
+
+        (await repository.CreateAsync(invalid)).Should().BeOfType<Result<TrackedEntity>.Failure>();
+        (await repository.UpdateAsync(invalid)).Should().BeOfType<Result.Failure>();
+        (await repository.DeleteAsync(invalid)).Should().BeOfType<Result.Failure>();
+        var batch = await repository.CreateRangeAsync([valid, invalid]);
+        batch.Should().BeOfType<Result.Failure>().Which.Error.Should().BeOfType<ValidationError>()
+            .Which.Failures.Should().ContainSingle().Which.Property.Should().Be("[1].Parent");
+        valid.Children.Add(invalid);
+        (await repository.CreateAsync(valid)).Should().BeOfType<Result<TrackedEntity>.Failure>();
+        context.ChangeTracker.Entries().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task RejectedUpdateShouldRestoreScalarsWithAutomaticDetectionDisabled()
+    {
+        await using var context = new TrackingContext();
+        var entity = new TrackedEntity { Id = Guid.NewGuid(), Name = "original", Version = 12 };
+        context.Attach(entity);
+        context.ChangeTracker.AutoDetectChangesEnabled = false;
+        entity.Name = "";
+        var repository = new EfRepository<TrackedEntity, Guid>(context,
+            TestValidators.Rejecting<TrackedEntity>(row => row.Name.Length == 0, nameof(TrackedEntity.Name)));
+
+        (await repository.UpdateAsync(entity)).Should().BeOfType<Result.Failure>();
+
+        context.ChangeTracker.DetectChanges();
+        entity.Name.Should().Be("original");
+        context.Entry(entity).State.Should().Be(EntityState.Unchanged);
+        context.Entry(entity).Property(row => row.Version).OriginalValue.Should().Be(12U);
     }
 
     [Fact]
