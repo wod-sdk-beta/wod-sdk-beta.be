@@ -1,6 +1,6 @@
 # be sdk — Backlog
 
-*Last updated: 2026-12-13*
+*Last updated: 2026-12-15*
 
 Every unbuilt item, grouped; top of each group = next. Shipped capabilities live in
 [`package-registry.md`](../architecture/package-registry.md) and git; deep-dives in [`research/`](../research/research.md).
@@ -201,6 +201,25 @@ Migrations spec (`wod-ws/ideas/migrations-analysis-2026-10/migrations-spec.md` �
 | PDF to images companion over PDFium | feature | Parked on native size, about 10 MB per platform — [images and PDF](../research/media/images-and-pdf.md) |
 | PDF Bates numbering, redaction, flattening and OCR | feature | Inline in pdf-editor today; flattening exists nowhere |
 | SkiaSharp 4.x with NoDependencies native assets | engineering | Core pins SkiaSharp `3.119.2` through `Svg.Skia` (`src/Codes/`) and ships `SkiaSharp.NativeAssets.Linux` `3.119.2`, so every consumer's Linux image carries that `libSkiaSharp` and needs `libfontconfig1`. Identity's profile pictures had to pin the same version (`6b24984`, 2026-11-02): core's older native library shadowed SkiaSharp 4.x on Linux. Move core and Identity together to 4.x with `SkiaSharp.NativeAssets.Linux.NoDependencies`, once `Svg.Skia` supports 4.x |
+
+---
+
+## Logging
+
+Follow-ups of wod-ws `conventions/development/backend/dotnet/core/mla/domains/observability/logging/logging.md`
+(2026-12-15); SCFD v0.4 Iteration 28 re-pins once the first row ships.
+
+| Item | Type | Notes |
+|---|---|---|
+| Keep exception messages out of every sink | fix | The provider renders an exception as its type and stack trace in console, file, span and `causeChain`, nested exceptions included; `AppError.FromException` keeps the messages in its cause chain today. A host test plants a marker in a nested message and finds it in no output |
+| Logging analyzers | engineering | `CA2254` and `CA2017` as errors; `CA1727`, `CA1848` and `CA1873` as warnings until no violation is left, then errors; `src/analyzers.globalconfig` |
+| Event-id allocation table and CI check | engineering | Add the 4 missing ids (`CaptchaValidator` ×2, `LegacySettingsFileWarning`, `WebhookReceiverService`); declare 6079 once for the two dead-letter repositories; write the table in `Observability/Logging/logging.md` -- areas interleave today (Web's 7110 sits among Geo's 7101-7112, Data and Caching share 9xxx); fail CI on a duplicate id, an id outside the table or a retired id in use |
+| Record a returned failure once, at the HTTP, worker and CLI boundaries | fix | The mapper and the handler both record one failure today; a telemetry failure never replaces the business result |
+| Default console template shows category, event id and scope ids | feature | `Observability/Logging/LoggingHostExtensions.cs` |
+| `PeriodicJob`: a recovery event, and the `FailureCount` / `DelayMs` property names | fix | — |
+| Range writer logs one `Debug` summary | feature | wod-ws `logging.md` § Placement, Repository |
+| Logging docs name the real registration and drop the masking advice | fix | `Mediator/Logging/logging.md:15` names `AddMediatorLoggingBehavior()`, the method is `AddMediatorLoggingInterceptor()`; `Observability/Logging/logging.md:41` suggests masking attributes with no matching dependency |
+| Replace the 15 hand-written capture loggers in tests with `FakeLogger<T>` | engineering | `Microsoft.Extensions.Diagnostics.Testing` |
 
 ---
 
